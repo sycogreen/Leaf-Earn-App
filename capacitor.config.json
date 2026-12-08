@@ -1,0 +1,6 @@
+{
+  "appId": "com.leafearn.app",
+  "appName": "Leaf Earn",
+  "webDir": "public",
+  "bundledWebRuntime": false
+}
