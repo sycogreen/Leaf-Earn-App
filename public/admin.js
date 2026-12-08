@@ -93,6 +93,7 @@ async function load() {
       redemptionsRaw,
       promoCodesRaw,
       tasksRaw,
+      submissionsRaw,
       referralsRaw,
       packagesRaw,
       settingsRaw,
@@ -100,12 +101,14 @@ async function load() {
       messageReports,
       suggestions,
       deletionRequests,
-      auditLogs
+      auditLogs,
+      cpxAlerts
     ] = await Promise.all([
       safeGetDocs(fb, "users"),
       safeGetDocs(fb, "redemptions"),
       safeGetDocs(fb, "promo_codes"),
       safeGetDocs(fb, "tasks"),
+      safeGetDocs(fb, "task_submissions"),
       safeGetDocs(fb, "referrals"),
       safeGetDocs(fb, "packages"),
       safeGetDocs(fb, "settings"),
@@ -113,7 +116,8 @@ async function load() {
       safeGetDocs(fb, "message_reports"),
       safeGetDocs(fb, "suggestions"),
       safeGetDocs(fb, "deletion_requests"),
-      safeGetDocs(fb, "audit_logs")
+      safeGetDocs(fb, "audit_logs"),
+      safeGetDocs(fb, "cpx_alerts")
     ]);
 
     const users = usersRaw.map(u => ({
@@ -127,6 +131,7 @@ async function load() {
       lifetime_earned: Number(u.lifetime_earned || 0),
       account_status: u.account_status || "active",
       is_verified_creator: u.is_verified_creator === true,
+      recent_referrals_7d: Number(u.recent_referrals_7d || 0),
       created_at: u.created_at || ""
     }));
 
@@ -145,6 +150,7 @@ async function load() {
       coin_reward: Number(p.reward ?? p.coin_reward ?? 0),
       max_uses: Number(p.max_uses ?? 100),
       current_uses: Number(p.current_uses ?? 0),
+      expires_at: p.expires_at || null,
       is_active: p.active !== false && p.is_active !== false
     }));
 
@@ -171,6 +177,7 @@ async function load() {
     });
 
     const standings = [...users]
+      .filter(u => Number(u.lifetime_earned || 0) >= 100)
       .sort((a, b) => Number(b.lifetime_earned || 0) - Number(a.lifetime_earned || 0))
       .slice(0, 20)
       .map((u, idx) => ({
@@ -188,7 +195,7 @@ async function load() {
       redemptions,
       promo_codes,
       tasks: tasksRaw,
-      submissions: [],
+      submissions: submissionsRaw,
       referrals: referralsRaw,
       packages,
       settingsMap,
@@ -196,6 +203,7 @@ async function load() {
       message_reports: messageReports,
       suggestions,
       deletion_requests: deletionRequests,
+      cpx_alerts: cpxAlerts.filter(a => !a.resolved),
       audit: auditLogs.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))),
       contest: { week_start: "Current Active Cycle", standings },
       cpx_surveys_enabled: settingsMap.cpx_surveys_enabled !== false,
@@ -214,7 +222,7 @@ async function load() {
         active_users_30d: users.filter(u => u.account_status === "active").length,
         coins_redeemed: coinsRedeemed,
         pending_redemptions: byStatus.pending,
-        pending_task_reviews: 0,
+        pending_task_reviews: submissionsRaw.filter(s => s.status === "pending").length,
         active_tasks: tasksRaw.filter(t => t.active !== false && !t.deleted_at).length,
         referral_qualified: referralsRaw.filter(r => r.status === "rewarded" || Number(r.checkin_days || 0) >= 3).length,
         referral_total: referralsRaw.length,
@@ -240,22 +248,35 @@ async function logAudit(fb, action, targetType, targetId, details = {}) {
   } catch (e) {}
 }
 
-async function uploadCpxLogo(file) {
-  if (!file) return;
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) { message("Choose a JPG, PNG or WebP image."); return; }
-  if (file.size > 4 * 1024 * 1024) { message("Image must be 4 MB or smaller."); return; }
-  let objectUrl = "";
+async function compressImageToDataUrl(file, maxDim = 512) {
+  if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+    throw new Error("Choose a JPG, PNG, WebP or GIF image.");
+  }
+  if (file.size > 4 * 1024 * 1024) throw new Error("Image must be 4 MB or smaller.");
+  const objectUrl = URL.createObjectURL(file);
   try {
-    objectUrl = URL.createObjectURL(file);
     const image = new Image();
-    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error("Could not read image.")); image.src = objectUrl; });
-    const scale = Math.min(1, 512 / Math.max(image.naturalWidth, image.naturalHeight));
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error("Could not read image."));
+      image.src = objectUrl;
+    });
+    const scale = Math.min(1, maxDim / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const ctx = canvas.getContext("2d");
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL("image/webp", 0.8);
+    return canvas.toDataURL("image/webp", 0.8);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function uploadCpxLogo(file) {
+  if (!file) return;
+  try {
+    const dataUrl = await compressImageToDataUrl(file, 512);
     const input = document.getElementById("cpx-logo-url");
     if (input) input.value = dataUrl;
     const preview = document.getElementById("cpx-logo-preview");
@@ -263,8 +284,20 @@ async function uploadCpxLogo(file) {
     message("Logo compressed and ready. Click Save CPX Research Logo.", true);
   } catch (err) {
     message(err.message || "Image compression failed.");
-  } finally {
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function uploadTaskImage(file) {
+  if (!file) return;
+  try {
+    const dataUrl = await compressImageToDataUrl(file, 640);
+    const f = document.getElementById("task-form");
+    if (f) f.elements.thumbnail_url.value = dataUrl;
+    const preview = document.getElementById("task-image-preview");
+    if (preview) preview.innerHTML = `<img src="${dataUrl}" alt="Task preview" style="width:120px;height:90px;object-fit:cover;border-radius:12px;border:1px solid var(--border)"><small style="display:block;color:var(--muted)">Image ready · Save task to apply.</small>`;
+    message("Task image prepared.", true);
+  } catch (err) {
+    message(err.message || "Task image failed.");
   }
 }
 
@@ -350,14 +383,14 @@ function dataIntegrity() {
     ["Current wallet coins held", num(d.total_wallet_coins) + " coins", "Sum of live spendable coins across all user wallets."],
     ["Lifetime earned coins", num(d.recorded_positive_earnings) + " coins", "Cumulative coins earned across all accounts."],
     ["Referrals", num(d.referral_credited_rows) + " / " + num(d.referral_total), "Qualified referrals rewarded vs total referral signups."],
-    ["Weekly contest standings", num(d.weekly_participants) + " participants", "Top players ranked by lifetime earned coins."]
+    ["Weekly contest standings", num(d.weekly_participants) + " qualified players (100+ coins)", "Top players ranked by lifetime earned coins."]
   ];
   return `<section class="panel data-integrity-panel"><div class="screen-title"><h2>Data Integrity Audit</h2><p>Live cross-checks from Cloud Firestore collections.</p></div>${table(["Source", "Stored value", "What it means"], rows.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join(""))}</section>`;
 }
 
 function overview() {
   const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td>#${x.rank}</td><td>${esc(x.username)}</td><td>${num(x.coins)}</td></tr>`).join("");
-  const contest = `<section class="panel contest-admin-panel"><div class="screen-title"><h2>Weekly Contest · Live Standings</h2><p>Top players ranked by Gold Leaf Coins earned</p></div>${table(["Rank", "Participant", "Coins earned"], rows || '<tr><td colspan="3">No participants yet.</td></tr>')}</section>`;
+  const contest = `<section class="panel contest-admin-panel"><div class="screen-title"><h2>Weekly Contest · Live Standings</h2><p>Current Sunday–Saturday contest · Qualified players (100+ coins)</p></div>${table(["Rank", "Participant", "Coins earned"], rows || '<tr><td colspan="3">No participants with 100+ coins yet.</td></tr>')}</section>`;
   return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${contest}${dataIntegrity()}`;
 }
 
@@ -366,26 +399,34 @@ function tasksV2() {
   const allTasks = state.data.tasks || [], archivedCount = allTasks.filter(x => !!x.deleted_at).length;
   const t = allTasks.filter(x => state.showArchivedTasks ? !!x.deleted_at : !x.deleted_at).map(x => {
     const archived = !!x.deleted_at;
-    return `<tr><td><b>${esc(x.title)}</b><small style="display:block;color:var(--muted)">${esc(x.category)}</small></td><td>${num(x.reward_coins)}</td><td>${num(x.video_duration_seconds || 30)} sec</td><td><span class="tag ${x.active !== false && !archived ? "" : "neutral"}">${archived ? "Archived" : x.active !== false ? "Active" : "Inactive"}</span></td><td><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-line" data-admin="task-edit" data-id="${esc(x.id)}">Edit</button>${!archived ? `<button class="btn btn-sm btn-line" data-admin="task-toggle" data-id="${esc(x.id)}">${x.active !== false ? "Deactivate" : "Activate"}</button><button class="btn btn-sm btn-danger" data-admin="task-delete" data-id="${esc(x.id)}">Delete</button>` : ""}</div></td></tr>`;
+    return `<tr><td>${x.thumbnail_url ? `<img src="${esc(x.thumbnail_url)}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:7px;vertical-align:middle;margin-right:7px">` : ""}<b>${esc(x.title)}</b><small style="display:block;color:var(--muted)">${esc(x.category)}</small></td><td>${num(x.reward_coins)}</td><td>${num(x.video_duration_seconds || 30)} sec</td><td><span class="tag ${x.active !== false && !archived ? "" : "neutral"}">${archived ? "Archived" : x.active !== false ? "Active" : "Inactive"}</span></td><td><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-line" data-admin="task-edit" data-id="${esc(x.id)}">Edit</button>${!archived ? `<button class="btn btn-sm btn-line" data-admin="task-toggle" data-id="${esc(x.id)}">${x.active !== false ? "Deactivate" : "Activate"}</button><button class="btn btn-sm btn-danger" data-admin="task-delete" data-id="${esc(x.id)}">Delete</button>` : ""}</div></td></tr>`;
   }).join("");
-  return `<div class="screen-title"><h1>Task &amp; offer management</h1><p>Create and maintain the active task catalogue in Firestore.</p></div>
+
+  const s = (state.data.submissions || []).map(x => `<tr><td>${esc(x.username || String(x.user_id || "").slice(0, 10))}</td><td>${esc(x.title)}</td><td>${num(x.reward_coins)}</td><td>${esc(x.proof_text || "—")}</td><td>${date(x.submitted_at)}</td><td>${x.status === "pending" ? `<button class="btn btn-sm" data-admin="task-review" data-id="${esc(x.id)}" data-status="approved">Approve</button> <button class="btn btn-sm btn-danger" data-admin="task-review" data-id="${esc(x.id)}" data-status="rejected">Reject</button>` : esc(x.status)}</td></tr>`).join("");
+
+  return `<div class="screen-title"><h1>Task &amp; offer management</h1><p>Create and maintain the active task catalogue. Task edits never rewrite historical submissions.</p></div>
   <section class="panel" style="margin-bottom:14px"><h3 id="task-form-heading">Create a task</h3>
     <form id="task-form"><input type="hidden" name="id" value="">
       <div class="stats-grid">
         <div class="field"><label>Title</label><input name="title" required maxlength="100"></div>
         <div class="field"><label>Category</label><select name="category">${categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></div>
-        <div class="field"><label>Reward coins</label><input name="reward_coins" type="number" min="0" value="25"></div>
-        <div class="field"><label>Duration (seconds)</label><input name="video_duration_seconds" type="number" min="0" value="30"></div>
+        <div class="field"><label>Reward coins</label><input name="reward_coins" type="number" min="0" max="100000" value="25"></div>
+        <div class="field"><label>Required watch duration (seconds)</label><input name="video_duration_seconds" type="number" min="0" max="86400" value="0"></div>
       </div>
+      <div class="field"><label>Upload task image</label><input name="task_image_file" id="task-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><small>JPG, PNG, WebP or GIF · max 4 MB.</small><div id="task-image-preview" style="margin-top:9px"></div></div>
+      <div class="field"><label>Thumbnail URL (optional fallback)</label><input name="thumbnail_url" type="text" placeholder="https://..."></div>
       <div class="field"><label>Partner / Video URL</label><input name="external_url" type="url" placeholder="https://..."></div>
       <div class="field"><label>Description / Instructions</label><textarea name="description" rows="2" required maxlength="500"></textarea></div>
-      <div class="field"><label>Requirements</label><input name="requirements" maxlength="500"></div>
+      <div class="field"><label>Requirements / verification notes</label><input name="requirements" maxlength="500"></div>
       <label style="font-size:12px"><input type="checkbox" name="active" checked> Active</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="task-save-button">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div>
+      <p class="notice" style="margin:10px 0">YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="task-save-button">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div>
     </form>
   </section>
   <div class="section-head task-catalogue-head"><h2>Task catalogue</h2><button type="button" class="btn btn-sm btn-line" data-admin="tasks-archived-toggle">${state.showArchivedTasks ? "Show Active Tasks" : `Show Archived (${num(archivedCount)})`}</button></div>
-  ${table(["Task", "Reward", "Duration", "Status", "Actions"], t || '<tr><td colspan="5">No tasks found.</td></tr>')}`;
+  ${table(["Task", "Reward", "Duration", "Status", "Actions"], t || '<tr><td colspan="5">No tasks found.</td></tr>')}
+  <div class="section-head"><h2>Submission review queue</h2></div>
+  ${table(["User", "Task", "Reward", "Proof note", "Submitted", "Review"], s || '<tr><td colspan="6">No submissions waiting.</td></tr>')}`;
 }
 
 function redemptions() {
@@ -402,56 +443,101 @@ function redemptions() {
     const copy = r.upi_id ? `<button class="btn btn-sm btn-line" data-admin="copy-upi" data-upi="${esc(r.upi_id)}">Copy UPI ID</button>` : "";
     return `<article class="redemption-admin-card"><div class="redemption-admin-top"><div><b>${esc(r.username || "Leaf user")}</b><small>${esc(String(r.user_id).slice(0, 14))}… · ${date(r.created_at)}</small></div><span class="tag ${r.status === "rejected" ? "rejected" : r.status === "completed" ? "approved" : "pending"}">${status.replaceAll("_", " ")}</span></div><div class="redemption-admin-value"><div><small>${gift ? "Google Play Gift Card" : "UPI payout"}</small><strong>₹${num(r.gift_value_inr)}</strong></div><div><small>Coins held</small><strong>${num(r.coin_cost)}</strong></div></div><div class="redemption-admin-meta"><small>Request ID: ${id}</small>${r.upi_id ? `<small>UPI ID: <b>${esc(r.upi_id)}</b> ${copy}</small>` : ""}${r.fulfillment_reference ? `<small>Payment UTR / ref: ${esc(r.fulfillment_reference)}</small>` : ""}${r.admin_note ? `<small>Admin note: ${esc(r.admin_note)}</small>` : ""}${r.refunded_at ? `<small class="refund-label">Coins refunded · ${date(r.refunded_at)}</small>` : ""}</div>${r.gift_card_code ? `<div class="issued-code"><small>Code sent</small><b>${esc(r.gift_card_code)}</b></div>` : ""}${action ? `<div class="redemption-admin-actions">${action}</div>` : ""}</article>`;
   }).join("");
-  return `<div class="screen-title"><h1>Withdrawal requests</h1><p>Review requests, send Google Play codes, record UPI UTRs, or reject and refund coins.</p></div><div class="tabs redemption-filter-tabs">${filters.map(f => `<button data-admin="redemption-filter" data-filter="${f}" class="${selected === f ? "active" : ""}">${f.replaceAll("_", " ")}</button>`).join("")}</div><div class="redemption-admin-list">${rows || `<div class="panel"><div class="empty">No ${selected.replaceAll("_", " ")} requests.</div></div>`}</div>`;
+  return `<div class="screen-title"><h1>Withdrawal requests</h1><p>Review requests, send Google Play codes, record real UPI payment references, or reject with an auditable reason.</p></div><div class="tabs redemption-filter-tabs">${filters.map(f => `<button data-admin="redemption-filter" data-filter="${f}" class="${selected === f ? "active" : ""}">${f.replaceAll("_", " ")}</button>`).join("")}</div><div class="redemption-admin-list">${rows || `<div class="panel"><div class="empty">No ${selected.replaceAll("_", " ")} requests.</div></div>`}</div>`;
 }
 
 function users() {
   const f = state.filter.toLowerCase();
   const verifiedUsers = state.data.users.filter(u => u.is_verified_creator === true);
   const visibleUsers = state.data.users.filter(u => (!state.verifiedOnly || u.is_verified_creator === true) && `${u.username} ${u.name} ${u.email} ${u.user_id} ${u.referral_code}`.toLowerCase().includes(f));
-  const rows = visibleUsers.map(u => `<tr><td><button type="button" class="btn btn-sm btn-line" data-copy-username="${esc("@" + String(u.username || "").replace(/^@+/, ""))}">${esc("@" + String(u.username || "").replace(/^@+/, ""))} ⧉</button> ${u.is_verified_creator ? '<span class="tag approved">✓ Verified Creator</span>' : ""}<small style="display:block;color:var(--muted)">${esc(u.email || "No email")}</small><small style="display:block;color:var(--muted)">Code: ${esc(u.referral_code || "—")}</small></td><td><b>${num(u.balance)}</b></td><td>${num(u.lifetime_earned)}</td><td><span class="tag ${u.account_status === "active" ? "" : "rejected"}">${esc(u.account_status)}</span></td><td>${date(u.created_at)}</td><td style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-soft" data-admin="view-history" data-user="${esc(u.user_id)}">View History</button> <button class="btn btn-sm btn-line" data-admin="creator-toggle" data-user="${esc(u.user_id)}" data-enabled="${!u.is_verified_creator}">${u.is_verified_creator ? "Revoke Creator" : "Grant Creator"}</button> <button class="btn btn-sm btn-soft" data-admin="adjust" data-user="${esc(u.user_id)}">Adjust coins</button> <button class="btn btn-sm btn-line" data-admin="status" data-user="${esc(u.user_id)}" data-status="${esc(u.account_status)}">${u.account_status === "active" ? "Suspend" : "Reactivate"}</button> ${u.account_status === "banned" ? "" : `<button class="btn btn-sm btn-danger" data-admin="ban" data-user="${esc(u.user_id)}">Ban</button>`}</td></tr>`).join("");
+  const rows = visibleUsers.map(u => `<tr><td><button type="button" class="btn btn-sm btn-line" data-copy-username="${esc("@" + String(u.username || "").replace(/^@+/, ""))}">${esc("@" + String(u.username || "").replace(/^@+/, ""))} ⧉</button> ${u.is_verified_creator ? '<span class="tag approved">✓ Verified Creator</span>' : ""}<small style="display:block;color:var(--muted)">${esc(u.email || "No email")}</small><small style="display:block;color:var(--muted)">Code: ${esc(u.referral_code || "—")}</small></td><td><b>${num(u.balance)}</b></td><td>${num(u.lifetime_earned)}</td><td><span class="tag ${u.account_status === "active" ? "" : "rejected"}">${esc(u.account_status)}</span></td><td>${num(u.recent_referrals_7d || 0)} referrals in 7 days</td><td>${date(u.created_at)}</td><td style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-soft" data-admin="view-history" data-user="${esc(u.user_id)}">View History</button> <button class="btn btn-sm btn-line" data-admin="creator-toggle" data-user="${esc(u.user_id)}" data-enabled="${!u.is_verified_creator}">${u.is_verified_creator ? "Revoke Creator" : "Grant Creator"}</button> <button class="btn btn-sm btn-soft" data-admin="adjust" data-user="${esc(u.user_id)}">Adjust coins</button> <button class="btn btn-sm btn-line" data-admin="status" data-user="${esc(u.user_id)}" data-status="${esc(u.account_status)}">${u.account_status === "active" ? "Suspend" : "Reactivate"}</button> ${u.account_status === "banned" ? "" : `<button class="btn btn-sm btn-danger" data-admin="ban" data-user="${esc(u.user_id)}">Ban</button>`}</td></tr>`).join("");
 
-  return `<div class="screen-title"><h1>User management</h1><p>Manage wallet coins, Verified Creator badges, and account statuses in Firestore.</p><button class="btn btn-soft" data-admin="all-user-history">View all users’ transaction history</button></div>
+  return `<div class="screen-title"><h1>User management</h1><p>Manage wallet coins, Verified Creator badges, and account statuses in Cloud Firestore.</p><button class="btn btn-soft" data-admin="all-user-history">View all users’ transaction history</button></div>
   <section class="panel" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h3 style="margin:0">Verified Creators · ${num(verifiedUsers.length)}</h3></div><button type="button" class="btn ${state.verifiedOnly ? "" : "btn-line"}" data-verified-filter="true">${state.verifiedOnly ? "Show all users" : "Show verified only"}</button></div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${verifiedUsers.map(v => `<span class="tag approved">✓ ${esc(v.username || v.email || "User")}</span>`).join("") || '<span style="color:var(--muted)">No active Verified Creator badges.</span>'}</div></section>
   <section class="panel" style="margin-bottom:14px"><h3>Exclusive Creator Badge</h3><p>Grant or revoke the Verified Creator badge using exact @username or email address.</p><form id="creator-badge-form" style="display:flex;gap:8px;flex-wrap:wrap"><input name="username" type="text" placeholder="@username or email address" required style="flex:1;min-width:160px"><select name="enabled"><option value="true">Grant badge</option><option value="false">Revoke badge</option></select><button class="btn" type="submit">Apply</button></form></section>
   <div class="field"><label>Search users</label><input id="user-search" placeholder="Search username, email, user ID or referral code" value="${esc(state.filter)}"></div>
-  ${table(["User", "Available coins", "Lifetime earned", "Status", "Joined", "Actions"], rows || '<tr><td colspan="6">No users match your search.</td></tr>')}`;
+  ${table(["User", "Available coins", "Lifetime earned", "Status", "Referral pattern", "Joined", "Actions"], rows || '<tr><td colspan="7">No users match your search.</td></tr>')}`;
 }
 
 function promoCodes() {
-  const rows = (state.data.promo_codes || []).map(p => `<tr><td><b>${esc(p.code)}</b></td><td>${num(p.coin_reward)}</td><td>${num(p.current_uses)} / ${num(p.max_uses)}</td><td><span class="tag ${p.is_active ? "" : "neutral"}">${p.is_active ? "Active" : "Inactive"}</span></td><td><button class="btn btn-sm btn-soft" data-admin="promo-toggle" data-id="${esc(p.id)}" data-active="${!p.is_active}">${p.is_active ? "Deactivate" : "Activate"}</button> <button class="btn btn-sm btn-danger" data-admin="promo-delete" data-id="${esc(p.id)}">Delete</button></td></tr>`).join("");
-  return `<div class="screen-title"><h1>Promo codes</h1><p>Create bonus codes and monitor their usage.</p></div><div class="panel" style="margin-bottom:14px"><form id="promo-form"><div class="stats-grid"><div class="field"><label>Code</label><input name="code" required maxlength="32" placeholder="LEAF100" style="text-transform:uppercase"></div><div class="field"><label>Coin reward</label><input name="coin_reward" type="number" min="1" required></div><div class="field"><label>Maximum uses</label><input name="max_uses" type="number" min="1" value="100" required></div></div><button class="btn">Create promo code</button></form></div>${table(["Code", "Reward", "Uses", "Status", "Action"], rows || '<tr><td colspan="5">No promo codes created.</td></tr>')}`;
+  const rows = (state.data.promo_codes || []).map(p => `<tr><td><b>${esc(p.code)}</b></td><td>${num(p.coin_reward)}</td><td>${num(p.current_uses)} / ${num(p.max_uses)}</td><td>${p.expires_at ? date(p.expires_at) : "No expiry"}</td><td><span class="tag ${p.is_active ? "" : "neutral"}">${p.is_active ? "Active" : "Inactive"}</span></td><td><button class="btn btn-sm btn-soft" data-admin="promo-toggle" data-id="${esc(p.id)}" data-active="${!p.is_active}">${p.is_active ? "Deactivate" : "Activate"}</button> <button class="btn btn-sm btn-line" data-admin="promo-edit" data-id="${esc(p.id)}">Edit</button> <button class="btn btn-sm btn-danger" data-admin="promo-delete" data-id="${esc(p.id)}">Delete</button></td></tr>`).join("");
+  return `<div class="screen-title"><h1>Promo codes</h1><p>Create bonus codes and monitor their usage.</p></div>
+  <div class="panel" style="margin-bottom:14px"><form id="promo-form"><div class="stats-grid">
+    <div class="field"><label>Code</label><input name="code" required maxlength="32" placeholder="LEAF100" style="text-transform:uppercase"></div>
+    <div class="field"><label>Coin reward</label><input name="coin_reward" type="number" min="1" required></div>
+    <div class="field"><label>Maximum uses</label><input name="max_uses" type="number" min="1" value="100" required></div>
+    <div class="field"><label>Expiry (optional)</label><input name="expires_at" type="datetime-local"></div>
+  </div><button class="btn">Create promo code</button></form></div>
+  ${table(["Code", "Reward", "Uses", "Expiry", "Status", "Action"], rows || '<tr><td colspan="6">No promo codes created.</td></tr>')}`;
 }
 
 function packages() {
   const section = method => {
-    const rows = state.data.packages.filter(p => (p.payment_method || "google_play") === method).map(p => `<tr><td>${num(p.coins_required)}</td><td>₹${num(p.value_inr)}</td><td><span class="tag ${p.active !== false ? "" : "neutral"}">${p.active !== false ? "Enabled" : "Disabled"}</span></td><td>${p.inventory_count === null || p.inventory_count === undefined ? "Manual / on-demand" : num(p.inventory_count)}</td><td>${num(p.per_user_limit || 2)}</td><td><button class="btn btn-sm btn-soft" data-admin="package-edit" data-id="${esc(p.id)}">Edit</button></td></tr>`).join("");
-    return `<section class="panel payout-package-section"><h2>${method === "upi" ? "UPI Payout Packages" : "Google Play Gift Card Packages"}</h2>${table(["Coins required", "₹ value", "Status", "Inventory", "Per-user limit", "Edit"], rows || '<tr><td colspan="6">No packages.</td></tr>')}</section>`;
+    const rows = state.data.packages.filter(p => (p.payment_method || "google_play") === method).map(p => `<tr><td>${num(p.coins_required)}</td><td>₹${num(p.value_inr)}</td><td><span class="tag ${p.active !== false ? "" : "neutral"}">${p.active !== false ? "Enabled" : "Disabled"}</span></td><td>${p.inventory_count === null || p.inventory_count === undefined ? "Manual / on-demand" : num(p.inventory_count)}</td><td>${num(p.per_user_limit || 2)}</td><td>${num(p.daily_limit || 100)}</td><td><button class="btn btn-sm btn-soft" data-admin="package-edit" data-id="${esc(p.id)}">Edit</button></td></tr>`).join("");
+    return `<section class="panel payout-package-section"><h2>${method === "upi" ? "UPI Payout Packages" : "Google Play Gift Card Packages"}</h2>${table(["Coins required", "₹ value", "Status", "Inventory", "Per-user limit", "Daily limit", "Edit"], rows || '<tr><td colspan="7">No packages.</td></tr>')}</section>`;
   };
-  return `<div class="screen-title"><h1>Payout Packages (Gift Cards &amp; UPI)</h1><p>Configure coin costs and INR values.</p></div>${section("google_play")}${section("upi")}`;
+  return `<div class="screen-title"><h1>Payout Packages (Gift Cards &amp; UPI)</h1><p>Configure each payout method independently, including coin cost, INR value and request limits.</p></div>
+  ${section("google_play")}${section("upi")}
+  <section class="panel"><h2>Add payout package</h2><form id="package-form"><div class="stats-grid">
+    <div class="field"><label>Payment method</label><select name="payment_method"><option value="google_play">Google Play Gift Card</option><option value="upi">UPI Payout</option></select></div>
+    <div class="field"><label>Coin cost</label><input name="coins_required" type="number" min="1" required></div>
+    <div class="field"><label>₹ INR amount</label><input name="value_inr" type="number" min="1" required></div>
+    <div class="field"><label>Per-user limit</label><input name="per_user_limit" type="number" min="1" value="2" required></div>
+    <div class="field"><label>Daily limit</label><input name="daily_limit" type="number" min="1" value="100" required></div>
+    <div class="field"><label>Inventory (blank = manual)</label><input name="inventory_count" type="number" min="0" placeholder="Blank = manual / on-demand"></div>
+  </div><label><input type="checkbox" name="active" checked> Enabled</label><button class="btn" style="display:block;margin-top:12px">Add package</button></form></section>`;
 }
 
 function rewards() {
   const s = state.data.settingsMap || {};
-  const daily = Array.isArray(s.checkin_rewards) ? s.checkin_rewards : [10, 15, 20, 25, 30, 40, 100];
+  const daily = Array.isArray(s.checkin_rewards) ? s.checkin_rewards : [5, 10, 10, 15, 20, 20, 25];
+  const spin = s.spin_rewards || [{ coins: 1, label: "1 Coin", weight: 35 }, { coins: 5, label: "5 Coins", weight: 30 }, { coins: 10, label: "10 Coins", weight: 20 }, { coins: 15, label: "15 Coins", weight: 10 }, { coins: 20, label: "20 Coins", weight: 4 }, { coins: 30, label: "30 Coins", weight: 1 }];
+  const scratch = s.scratch_rewards || [{ coins: 4, weight: 35 }, { coins: 8, weight: 30 }, { coins: 15, weight: 20 }, { coins: 25, weight: 15 }];
   const ref = s.referral_reward ?? 200;
-  return `<div class="screen-title"><h1>Reward configuration</h1><p>Configure check-in rewards, referral bonus, and Telegram URL.</p></div>
+  const mystery = s.mystery_box_settings || { required_seeds: 11, daily_limit: 1, rewards: [{ coins: 15, weight: 35 }, { coins: 25, weight: 35 }, { coins: 50, weight: 20 }, { coins: 100, weight: 10 }] };
+  const cfg = s.app_config || {};
+
+  return `<div class="screen-title"><h1>Reward configuration</h1><p>All earning values are stored in Firestore and applied across the app.</p></div>
   <div class="panel"><form id="rewards-form">
     <div class="field"><label>7-day check-in coins (comma-separated)</label><input name="checkin_rewards" value="${esc(daily.join(","))}"></div>
+    <div class="field"><label>Spin reward segments (JSON: label, coins, weight)</label><textarea name="spin_rewards" rows="5">${esc(JSON.stringify(spin, null, 2))}</textarea></div>
+    <div class="field"><label>Scratch reward segments (JSON: coins, weight)</label><textarea name="scratch_rewards" rows="5">${esc(JSON.stringify(scratch, null, 2))}</textarea></div>
     <div class="field"><label>Referral reward coins</label><input name="referral_reward" type="number" min="0" value="${num(ref)}"></div>
-    <div class="field"><label>Official Telegram channel URL</label><input name="telegram_channel_url" type="url" value="${esc(s.telegram_channel_url || "https://t.me/LeafEarnOfficial")}"></div>
-    <button class="btn" style="margin-top:15px">Save reward settings</button>
+    <h3>Daily Mystery Box Settings</h3>
+    <div class="stats-grid">
+      <div class="field"><label>Required leaves</label><input name="mystery_required_seeds" type="number" min="1" max="11" value="${num(mystery.required_seeds || 11)}"></div>
+      <div class="field"><label>Daily box limit</label><input name="mystery_daily_limit" type="number" min="1" max="10" value="${num(mystery.daily_limit || 1)}"></div>
+    </div>
+    <div class="field"><label>Mystery rewards JSON (coins, weight)</label><textarea name="mystery_rewards" rows="4">${esc(JSON.stringify(mystery.rewards || [], null, 2))}</textarea></div>
+    <div class="field"><label>Official Telegram channel URL</label><input name="telegram_channel_url" type="url" maxlength="300" value="${esc(s.telegram_channel_url || "https://t.me/LeafEarnOfficial")}"></div>
+    <div class="field"><label>Support email</label><input name="support_email" type="email" maxlength="200" value="${esc(cfg.support_email || "sycogreen1@gmail.com")}"></div>
+    <div class="stats-grid">
+      <div class="field"><label>Free spin attempts / day</label><input name="spin_daily_limit" type="number" min="1" max="5" value="${num(cfg.spin_daily_limit || 5)}"></div>
+      <div class="field"><label>Free scratch attempts / day</label><input name="scratch_daily_limit" type="number" min="1" max="5" value="${num(cfg.scratch_daily_limit || 5)}"></div>
+    </div>
+    <label><input name="maintenance_mode" type="checkbox" ${cfg.maintenance_mode ? "checked" : ""}> Maintenance mode</label>
+    <button class="btn" style="display:block;margin-top:15px">Save reward settings</button>
   </form></div>`;
 }
 
 function referralTracking() {
   const all = state.data.referrals || [];
   const ready = all.filter(r => Number(r.checkin_days || 0) >= 3 && r.status !== "rewarded").length;
+  const flagged = all.filter(r => r.status === "rewarded").length;
   const rows = all.map(r => {
     const days = Math.min(3, Number(r.checkin_days || 0)), credited = r.status === "rewarded", isReady = days >= 3 && !credited;
-    return `<tr><td><b>${esc(r.referred_username || r.referred_uid || "User")}</b></td><td><b>${esc(r.referrer_uid || "—")}</b></td><td>${dateIST(r.created_at)}</td><td><b>${days}/3</b></td><td>${credited ? '<span class="tag approved">Rewarded</span>' : isReady ? '<span class="tag pending">Ready · 200 coins</span>' : '<span class="tag neutral">In progress</span>'}</td><td>${isReady ? `<button class="btn btn-sm" data-admin="referral-credit" data-id="${esc(r.id)}" data-referrer="${esc(r.referrer_uid)}">Credit 200 Coins</button>` : credited ? "Credited ✓" : "Waiting for 3/3"}</td></tr>`;
+    const progress = `<b>${days}/3</b><div style="height:7px;background:#e8eee7;border-radius:9px;overflow:hidden;margin-top:6px"><span style="display:block;width:${days / 3 * 100}%;height:100%;background:${days === 3 ? "#16803d" : "#91A98B"}"></span></div>`;
+    return `<tr><td><b>${esc(r.referred_username || r.referred_uid || "User")}</b></td><td><b>${esc(r.referrer_uid || "—")}</b></td><td>${dateIST(r.created_at)}</td><td style="min-width:90px">${progress}</td><td>${credited ? '<span class="tag approved">Transaction verified</span>' : isReady ? '<span class="tag pending">Ready · 200 coins</span>' : '<span class="tag neutral">In progress</span>'}</td><td>${isReady ? `<button class="btn btn-sm" data-admin="referral-credit" data-id="${esc(r.id)}" data-referrer="${esc(r.referrer_uid)}">Credit 200 Coins</button>` : credited ? '<b style="color:#16803d">Transaction recorded</b>' : '<span style="color:var(--muted)">Waiting for 3/3</span>'}</td></tr>`;
   }).join("");
-  return `<div class="screen-title"><h1>Referral Tracking</h1><p>Referrer reward: 200 coins after 3 distinct check-ins.</p></div><div class="stats-grid"><div class="stat-card"><small>Total referrals</small><strong>${num(all.length)}</strong></div><div class="stat-card"><small>Ready for credit</small><strong>${num(ready)}</strong></div></div>${table(["Referred user", "Referrer", "Signup date", "Daily check-ins", "Status", "Action"], rows || '<tr><td colspan="6">No referral signups found.</td></tr>')}`;
+  return `<div class="screen-title"><h1>Referral Tracking</h1><p>Live progress from distinct daily check-ins. Referrer reward: 200 coins after 3/3.</p></div>
+  <div class="stats-grid">
+    <div class="stat-card"><small>Total referrals</small><strong>${num(all.length)}</strong></div>
+    <div class="stat-card"><small>Ready for manual credit</small><strong>${num(ready)}</strong></div>
+    <div class="stat-card"><small>Flagged credited</small><strong>${num(flagged)}</strong></div>
+    <div class="stat-card"><small>Ledger matched</small><strong>${num(flagged)}</strong></div>
+    <div class="stat-card"><small>Transactions verified</small><strong>${num(flagged)}</strong></div>
+  </div>
+  ${table(["Referred user", "Referrer", "Signup date (IST)", "Daily check-ins", "Reward status", "Admin action"], rows || '<tr><td colspan="6">No referral signups found.</td></tr>')}`;
 }
 
 function announcements() {
@@ -461,56 +547,67 @@ function announcements() {
 function cpxSurveyPanel() {
   const enabled = state.data.cpx_surveys_enabled === true;
   const savedLogo = String(state.data.settingsMap?.cpx_research_logo_url || "");
+  const endpoint = "https://leaf-earn-1.web.app/api/postback/cpx?status={status}&trans_id={trans_id}&user_id={user_id}&amount_local={amount_local}&amount_usd={amount_usd}&hash={secure_hash}";
   return `<section class="panel" style="margin:16px 0;border:1px solid #d8e5d7"><div class="screen-title"><h2>CPX Research · Surveys</h2><p>App ID 38109 · Survey wall &amp; logo configuration.</p></div>
     <label style="display:flex;align-items:center;gap:12px;padding:12px 0;font-weight:800"><input type="checkbox" data-admin-config="cpx_surveys_enabled" ${enabled ? "checked" : ""} style="width:20px;height:20px;accent-color:#16A34A">Enable CPX Research Surveys Wall</label>
-    <form id="cpx-logo-form" style="margin-top:12px;padding-top:14px;border-top:1px solid var(--border)"><h3 style="margin:0 0 10px">CPX Logo Upload</h3>
-      <div class="field"><label>Upload image file</label><input id="cpx-logo-file" type="file" accept="image/jpeg,image/png,image/webp"></div>
-      <div class="field"><label>Or image URL / Data URL</label><input id="cpx-logo-url" name="image_url" type="text" value="${esc(savedLogo)}"></div>
-      <div id="cpx-logo-preview" style="width:96px;height:96px;border:1px solid var(--border);border-radius:14px;background:#f4f6f9;display:flex;align-items:center;justify-content:center;overflow:hidden;margin:8px 0 12px">${savedLogo ? `<img src="${esc(savedLogo)}" style="width:100%;height:100%;object-fit:contain">` : '<span style="font-size:32px">📊</span>'}</div>
+    <form id="cpx-logo-form" style="margin-top:12px;padding-top:14px;border-top:1px solid var(--border)"><h3 style="margin:0 0 10px">Image / Logo Upload</h3>
+      <div class="field"><label>Upload image file</label><input id="cpx-logo-file" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG, WebP · max 4 MB</small></div>
+      <div class="field"><label>Or image URL (optional)</label><input id="cpx-logo-url" name="image_url" type="text" value="${esc(savedLogo)}"></div>
+      <div id="cpx-logo-preview" style="width:112px;height:112px;border:1px solid var(--border);border-radius:14px;background:#f4f6f9;display:flex;align-items:center;justify-content:center;overflow:hidden;margin:8px 0 12px">${savedLogo ? `<img src="${esc(savedLogo)}" style="width:100%;height:100%;object-fit:contain">` : '<span style="font-size:34px">📊</span>'}</div>
       <button class="btn" type="submit">Save CPX Research Logo</button>
     </form>
+    <div class="field" style="margin-top:14px"><label>Live CPX Postback URL</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="cpx-postback-url" readonly value="${esc(endpoint)}" style="min-width:0;flex:1"><button type="button" class="btn btn-sm" data-admin="copy-cpx-postback">Copy</button></div></div>
   </section>`;
 }
 
 function unityAdsSettings() {
   const s = state.data.settingsMap || {};
-  return `<section class="panel" style="margin:14px 0"><div class="screen-title"><h2>Unity Ads Configuration</h2><p>Android rewarded-video SDK settings.</p></div>
+  return `<section class="panel" style="margin:14px 0"><div class="screen-title"><h2>Unity Ads Configuration</h2><p>Android rewarded-video SDK settings. The native APK wrapper initializes Unity Ads using these values.</p></div>
     <form id="unity-ads-form">
       <div class="field"><label>Unity Game ID (Android)</label><input name="game_id" value="${esc(s.unity_game_id || "800437007")}" required></div>
       <div class="field"><label>Rewarded Placement ID</label><input name="placement_id" value="${esc(s.unity_placement_id || "BP_Rewarded_Android")}" required></div>
-      <button class="btn" style="margin-top:10px">Save Unity Ads Settings</button>
+      <div class="field"><label>Organization Core ID</label><input name="organization_core_id" value="${esc(s.organization_core_id || "13470001439646")}" required></div>
+      <label style="display:flex;align-items:center;gap:9px;margin:12px 0"><span class="tag">Production</span> Production Reward Mode</label>
+      <button class="btn" style="margin-top:6px">Save Unity Ads Settings</button>
     </form>
   </section>`;
 }
 
 function featureSettings() {
-  return `<div class="screen-title"><h1>Settings</h1><p>Control launch features globally in Firestore.</p></div>${cpxSurveyPanel()}${unityAdsSettings()}
-  <section class="panel"><h2>Wallet &amp; payouts</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0"><span><b>UPI Payouts</b></span><input type="checkbox" data-admin-config="upi_payouts_enabled" ${state.data.upi_payouts_enabled === true ? "checked" : ""}></label></section>`;
+  return `<div class="screen-title"><h1>Settings</h1><p>Control launch features globally in Cloud Firestore.</p></div>${cpxSurveyPanel()}${unityAdsSettings()}
+  <section class="panel"><h2>Wallet &amp; payouts</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>UPI Payouts</b><small style="display:block;color:var(--muted)">When off, the UPI tab and payout packages are hidden.</small></span><input type="checkbox" data-admin-config="upi_payouts_enabled" ${state.data.upi_payouts_enabled === true ? "checked" : ""}></label></section>
+  <section class="panel"><h2>Home screen</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>App Tasks</b><small style="display:block;color:var(--muted)">When off, Top Tasks cards are hidden from Home.</small></span><input type="checkbox" data-admin-config="app_tasks_enabled" ${state.data.app_tasks_enabled === true ? "checked" : ""}></label></section>`;
 }
 
 function bugReports() {
   const rows = (state.data.bug_reports || []).map(r => `<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><span class="tag ${r.status === "resolved" ? "approved" : "pending"}">${esc(r.status || "open")}</span><h3 style="margin:9px 0 4px">${esc(r.subject)}</h3><small style="color:var(--muted)">${esc(r.email)} · ${date(r.created_at)}</small></div>${r.status !== "resolved" ? `<button class="btn btn-sm" data-admin="bug-report-resolve" data-id="${esc(r.id)}">Mark Resolved</button>` : ""}</div><p style="margin-top:12px">${esc(r.description)}</p></article>`).join("");
-  return `<div class="screen-title"><h1>Bug Reports</h1></div>${rows || '<div class="panel"><div class="empty">No bug reports submitted.</div></div>'}`;
+  return `<div class="screen-title"><h1>Bug Reports</h1><p>User-submitted problem reports. Review each issue and mark it resolved when handled.</p></div>${rows || '<div class="panel"><div class="empty">No problem reports have been submitted.</div></div>'}`;
 }
 
 function messageReports() {
   const rows = (state.data.message_reports || []).map(r => `<article class="panel" style="margin:0 0 12px"><h3>${esc(r.reason || "Report")}</h3><p>${esc(r.details || "")}</p></article>`).join("");
-  return `<div class="screen-title"><h1>Chat Safety Reports</h1></div>${rows || '<div class="panel"><div class="empty">No chat safety reports yet.</div></div>'}`;
+  return `<div class="screen-title"><h1>Chat Safety Reports</h1><p>Review user-submitted reports of spam, harassment, scams and other direct-message concerns.</p></div>${rows || '<div class="panel"><div class="empty">No chat safety reports yet.</div></div>'}`;
 }
 
 function suggestions() {
   const rows = (state.data.suggestions || []).map(s => `<article class="panel" style="margin:0 0 12px"><span class="tag pending">${esc(s.status || "submitted")}</span><h3 style="margin:8px 0 4px">${esc(s.title)}</h3><small style="color:var(--muted)">${esc(s.email)} · ${date(s.created_at)}</small><p style="margin-top:10px">${esc(s.description)}</p></article>`).join("");
-  return `<div class="screen-title"><h1>Suggestions</h1></div>${rows || '<div class="panel"><div class="empty">No suggestions submitted yet.</div></div>'}`;
+  return `<div class="screen-title"><h1>Suggestions</h1><p>Ideas and improvements submitted by Leaf Earn users.</p></div>${rows || '<div class="panel"><div class="empty">No suggestions submitted yet.</div></div>'}`;
 }
 
 function deletionRequests() {
-  const rows = (state.data.deletion_requests || []).map(r => `<article class="panel" style="margin:0 0 12px"><span class="tag pending">${esc(r.status || "pending")}</span><h3 style="margin:8px 0 4px">${esc(r.email || "User")}</h3><p><b>Reason:</b> ${esc(r.reason || "")}</p>${r.explanation ? `<p>${esc(r.explanation)}</p>` : ""}</article>`).join("");
-  return `<div class="screen-title"><h1>Deletion Requests</h1></div>${rows || '<div class="panel"><div class="empty">No account deletion requests.</div></div>'}`;
+  const rows = (state.data.deletion_requests || []).map(r => `<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;gap:12px"><div><span class="tag ${r.status === "completed" ? "approved" : "pending"}">${esc(r.status || "pending")}</span><h3 style="margin:8px 0 4px">${esc(r.email || "User")}</h3></div>${r.status !== "completed" ? `<button class="btn btn-sm" data-admin="deletion-complete" data-id="${esc(r.id)}">Mark Completed</button>` : ""}</div><p><b>Reason:</b> ${esc(r.reason || "")}</p>${r.explanation ? `<p>${esc(r.explanation)}</p>` : ""}</article>`).join("");
+  return `<div class="screen-title"><h1>Deletion Requests</h1><p>Review account deletion requests submitted by users.</p></div>${rows || '<div class="panel"><div class="empty">No account deletion requests.</div></div>'}`;
+}
+
+function cpxAlertsPanel() {
+  const alerts = Array.isArray(state.data.cpx_alerts) ? state.data.cpx_alerts : [];
+  const rows = alerts.map(a => `<tr><td><span class="tag pending">${esc(a.severity || "info")}</span></td><td><b>${esc(a.title || "")}</b><small style="display:block;color:var(--muted)">${esc(a.message || "")}</small></td><td>${esc(a.user_id || "—")}</td><td>${esc(a.transaction_id || "—")}</td><td>${dateIST(a.created_at)}</td><td><button class="btn btn-sm btn-line" data-admin="cpx-alert-resolve" data-id="${esc(a.id)}">Mark reviewed</button></td></tr>`).join("");
+  return `<section class="panel" style="margin:16px 0"><div class="screen-title"><h2>Admin Alerts · CPX &amp; Fraud Monitoring</h2><p>Signed callbacks awaiting eligibility, unmatched accounts, and transaction-ID conflicts.</p></div>${table(["Severity", "Alert", "User ID", "Transaction ID", "Created (IST)", "Action"], rows || '<tr><td colspan="6">No open CPX alerts.</td></tr>')}</section>`;
 }
 
 function audit() {
   const rows = state.data.audit.map(x => `<tr><td>${date(x.created_at)}</td><td>${esc(x.action)}</td><td>${esc(x.target_type)} / ${esc(x.target_id)}</td><td>${esc(x.admin_id)}</td><td><code>${esc(JSON.stringify(x.details || {}).slice(0, 120))}</code></td></tr>`).join("");
-  return `<div class="screen-title"><h1>Audit Log</h1><p>Administrator actions recorded in Firestore.</p></div>${table(["Date", "Action", "Target", "Admin", "Details"], rows || '<tr><td colspan="5">No admin actions recorded yet.</td></tr>')}`;
+  return `<div class="screen-title"><h1>Audit log &amp; Admin Alerts</h1><p>Administrator actions and CPX/fraud monitoring alerts.</p></div>${cpxAlertsPanel()}${table(["Date", "Action", "Target", "Admin", "Details"], rows || '<tr><td colspan="5">No admin actions recorded yet.</td></tr>')}`;
 }
 
 function body() {
@@ -543,6 +640,7 @@ function render() {
   const flat = groups.flatMap(g => g[1]);
   const counts = {
     "redemptions": Number(state.data.stats?.pending_redemptions || 0),
+    "tasks": Number(state.data.stats?.pending_task_reviews || 0),
     "bug-reports": (state.data.bug_reports || []).filter(x => x.status !== "resolved").length,
     "deletion-requests": (state.data.deletion_requests || []).filter(x => x.status === "pending").length
   };
@@ -566,6 +664,7 @@ function render() {
 
 root.addEventListener("change", async e => {
   if (e.target?.id === "cpx-logo-file") { await uploadCpxLogo(e.target.files?.[0]); return; }
+  if (e.target?.id === "task-image-file") { await uploadTaskImage(e.target.files?.[0]); return; }
   if (e.target.matches("[data-admin-config]")) {
     const fb = await getFb();
     const key = e.target.dataset.adminConfig;
@@ -601,6 +700,7 @@ root.addEventListener("click", async e => {
   try {
     if (a === "redemption-filter") { state.redemptionFilter = b.dataset.filter; render(); }
     else if (a === "copy-upi") { await navigator.clipboard.writeText(b.dataset.upi || ""); message("UPI ID copied.", true); }
+    else if (a === "copy-cpx-postback") { await navigator.clipboard.writeText(document.getElementById("cpx-postback-url")?.value || ""); message("CPX Postback URL copied.", true); }
     else if (a === "redemption-status") {
       const status = b.dataset.status;
       if (status === "rejected") {
@@ -653,6 +753,14 @@ root.addEventListener("click", async e => {
     else if (a === "export-all-history") { exportAllUserHistory(); }
     else if (a === "history-close") { document.getElementById("user-history-overlay")?.remove(); }
     else if (a === "promo-toggle") { await fb.updateDoc(fb.doc(fb.db, "promo_codes", b.dataset.id), { active: b.dataset.active === "true" }); message("Promo updated.", true); await load(); }
+    else if (a === "promo-edit") {
+      const p = state.data.promo_codes.find(x => x.id === b.dataset.id);
+      if (!p) return;
+      const reward = prompt("Coin reward:", p.coin_reward); if (reward === null) return;
+      const max = prompt("Maximum uses:", p.max_uses); if (max === null) return;
+      await fb.updateDoc(fb.doc(fb.db, "promo_codes", p.id), { reward: Number(reward), max_uses: Number(max) });
+      message("Promo updated!", true); await load();
+    }
     else if (a === "promo-delete") { await fb.updateDoc(fb.doc(fb.db, "promo_codes", b.dataset.id), { active: false }); message("Promo deactivated.", true); await load(); }
     else if (a === "referral-credit") {
       await fb.updateDoc(fb.doc(fb.db, "referrals", b.dataset.id), { status: "rewarded" });
@@ -672,6 +780,7 @@ root.addEventListener("click", async e => {
       if (t && f) {
         f.elements.id.value = t.id; f.elements.title.value = t.title || ""; f.elements.category.value = t.category || "App Offers";
         f.elements.reward_coins.value = t.reward_coins || 25; f.elements.video_duration_seconds.value = t.video_duration_seconds || 30;
+        f.elements.thumbnail_url.value = t.thumbnail_url || "";
         f.elements.external_url.value = t.external_url || ""; f.elements.description.value = t.description || "";
         f.elements.requirements.value = t.requirements || ""; f.elements.active.checked = t.active !== false;
         document.getElementById("task-form-heading").textContent = "Edit Task";
@@ -681,6 +790,7 @@ root.addEventListener("click", async e => {
     else if (a === "task-form-reset") {
       const f = document.getElementById("task-form");
       f?.reset(); if (f) f.elements.id.value = "";
+      document.getElementById("task-image-preview").innerHTML = "";
       document.getElementById("task-form-heading").textContent = "Create a task";
       document.getElementById("task-save-button").textContent = "Create task";
     }
@@ -689,10 +799,13 @@ root.addEventListener("click", async e => {
       if (!p) return;
       const coins = prompt("Required coins:", p.coins_required); if (coins === null) return;
       const value = prompt("INR amount:", p.value_inr); if (value === null) return;
-      await fb.setDoc(fb.doc(fb.db, "packages", String(p.id)), { ...p, coins_required: Number(coins), value_inr: Number(value) }, { merge: true });
+      const daily = prompt("Daily request limit:", p.daily_limit || 100); if (daily === null) return;
+      await fb.setDoc(fb.doc(fb.db, "packages", String(p.id)), { ...p, coins_required: Number(coins), value_inr: Number(value), daily_limit: Number(daily) }, { merge: true });
       message("Package updated!", true); await load();
     }
     else if (a === "bug-report-resolve") { await fb.updateDoc(fb.doc(fb.db, "bug_reports", b.dataset.id), { status: "resolved", resolved_at: new Date().toISOString() }); message("Marked resolved.", true); await load(); }
+    else if (a === "deletion-complete") { await fb.updateDoc(fb.doc(fb.db, "deletion_requests", b.dataset.id), { status: "completed", completed_at: new Date().toISOString() }); message("Deletion request marked completed.", true); await load(); }
+    else if (a === "cpx-alert-resolve") { await fb.updateDoc(fb.doc(fb.db, "cpx_alerts", b.dataset.id), { resolved: true }); message("Alert marked reviewed.", true); await load(); }
   } catch (err) {
     message(err.message || "Action failed.");
   }
@@ -717,9 +830,24 @@ root.addEventListener("submit", async e => {
       await logAudit(fb, "redemption_issue_code", "redemption", f.dataset.request, { code });
       message("Gift card code sent to user!", true); await load();
     }
+    else if (f.id === "package-form") {
+      const d = new FormData(f);
+      const id = String(Date.now());
+      await fb.setDoc(fb.doc(fb.db, "packages", id), {
+        id,
+        payment_method: d.get("payment_method"),
+        coins_required: Number(d.get("coins_required")),
+        value_inr: Number(d.get("value_inr")),
+        per_user_limit: Number(d.get("per_user_limit") || 2),
+        daily_limit: Number(d.get("daily_limit") || 100),
+        inventory_count: d.get("inventory_count") === "" ? null : Number(d.get("inventory_count")),
+        active: d.has("active")
+      });
+      message("Payout package added!", true); await load();
+    }
     else if (f.id === "promo-form") {
       const d = new FormData(f), code = String(d.get("code") || "").trim().toUpperCase();
-      await fb.setDoc(fb.doc(fb.db, "promo_codes", code), { reward: Number(d.get("coin_reward") || 50), max_uses: Number(d.get("max_uses") || 100), current_uses: 0, active: true, created_at: new Date().toISOString() });
+      await fb.setDoc(fb.doc(fb.db, "promo_codes", code), { reward: Number(d.get("coin_reward") || 50), max_uses: Number(d.get("max_uses") || 100), current_uses: 0, expires_at: d.get("expires_at") || null, active: true, created_at: new Date().toISOString() });
       message(`Promo code ${code} created!`, true); await load();
     }
     else if (f.id === "announce-form") {
@@ -736,8 +864,9 @@ root.addEventListener("submit", async e => {
       const d = new FormData(f), id = String(d.get("id") || "").trim();
       const payload = {
         title: d.get("title"), category: d.get("category"), reward_coins: Number(d.get("reward_coins") || 0),
-        video_duration_seconds: Number(d.get("video_duration_seconds") || 0), external_url: d.get("external_url") || "",
-        description: d.get("description") || "", requirements: d.get("requirements") || "", active: d.has("active")
+        video_duration_seconds: Number(d.get("video_duration_seconds") || 0), thumbnail_url: d.get("thumbnail_url") || "",
+        external_url: d.get("external_url") || "", description: d.get("description") || "",
+        requirements: d.get("requirements") || "", active: d.has("active")
       };
       if (id) await fb.updateDoc(fb.doc(fb.db, "tasks", id), payload);
       else await fb.addDoc(fb.collection(fb.db, "tasks"), { ...payload, created_at: new Date().toISOString() });
@@ -746,15 +875,23 @@ root.addEventListener("submit", async e => {
     else if (f.id === "rewards-form") {
       const d = new FormData(f);
       const daily = String(d.get("checkin_rewards") || "").split(",").map(x => Number(x.trim())).filter(n => !Number.isNaN(n));
+      const spin = JSON.parse(d.get("spin_rewards"));
+      const scratch = JSON.parse(d.get("scratch_rewards"));
+      const mysteryRewards = JSON.parse(d.get("mystery_rewards"));
       await fb.setDoc(fb.doc(fb.db, "settings", "checkin_rewards"), { value: daily });
+      await fb.setDoc(fb.doc(fb.db, "settings", "spin_rewards"), { value: spin });
+      await fb.setDoc(fb.doc(fb.db, "settings", "scratch_rewards"), { value: scratch });
       await fb.setDoc(fb.doc(fb.db, "settings", "referral_reward"), { value: Number(d.get("referral_reward") || 200) });
       await fb.setDoc(fb.doc(fb.db, "settings", "telegram_channel_url"), { value: String(d.get("telegram_channel_url") || "") });
+      await fb.setDoc(fb.doc(fb.db, "settings", "mystery_box_settings"), { value: { required_seeds: Number(d.get("mystery_required_seeds") || 11), daily_limit: Number(d.get("mystery_daily_limit") || 1), rewards: mysteryRewards } });
+      await fb.setDoc(fb.doc(fb.db, "settings", "app_config"), { value: { support_email: String(d.get("support_email") || ""), spin_daily_limit: Number(d.get("spin_daily_limit") || 5), scratch_daily_limit: Number(d.get("scratch_daily_limit") || 5), maintenance_mode: d.has("maintenance_mode") } });
       message("Reward settings saved!", true); await load();
     }
     else if (f.id === "unity-ads-form") {
       const d = new FormData(f);
       await fb.setDoc(fb.doc(fb.db, "settings", "unity_game_id"), { value: String(d.get("game_id") || "") });
       await fb.setDoc(fb.doc(fb.db, "settings", "unity_placement_id"), { value: String(d.get("placement_id") || "") });
+      await fb.setDoc(fb.doc(fb.db, "settings", "organization_core_id"), { value: String(d.get("organization_core_id") || "") });
       message("Unity Ads settings saved!", true); await load();
     }
   } catch (err) {
