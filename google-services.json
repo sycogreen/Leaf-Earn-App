@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "117015815121-0r9o0dft855umnjmin7b0on7s4mfkonl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.leafearn.app",
+            "certificate_hash": "12d444e9b67c7208af9a5b8a621288167edca6b5"
+          }
+        },
+        {
           "client_id": "117015815121-fhsd4ieka0tn2ph4dgvs1584o9qoeh1c.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
