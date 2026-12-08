@@ -31,8 +31,8 @@ jobs:
 
       - name: Install Capacitor, Apply Exact App Icon & Sync
         run: |
-          npm install
-          npm install @capacitor/app
+          npm install --legacy-peer-deps
+          npm install @capacitor/app --legacy-peer-deps
           npx cap add android
           if [ -f google-services.json ]; then cp google-services.json android/app/google-services.json; fi
           if [ -f assets/ic_launcher.png ]; then
@@ -70,3 +70,4 @@ jobs:
           firebaseServiceAccount: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}"
           channelId: live
           projectId: leaf-earn-1
+          
