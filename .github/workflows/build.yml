@@ -32,12 +32,11 @@ jobs:
       - name: Install Capacitor, Apply Normal App Icon & Sync
         run: |
           npm install --legacy-peer-deps
-          CAP_VER=$(node -p "require('./node_modules/@capacitor/core/package.json').version")
-          npm install "@capacitor/app@$CAP_VER" --legacy-peer-deps
+          npm install "@capacitor/app@^6.0.0" --legacy-peer-deps || true
           npx cap add android
           if [ -f google-services.json ]; then cp google-services.json android/app/google-services.json; fi
           if [ -f assets/ic_launcher.png ]; then
-            sed -i 's/android:roundIcon="@mipmap\/ic_launcher_round"//g' android/app/src/main/AndroidManifest.xml
+            sed -i 's/android:roundIcon="@mipmap\/ic_launcher_round"//g' android/app/src/main/AndroidManifest.xml || true
             rm -rf android/app/src/main/res/mipmap-anydpi-v26
             for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
               mkdir -p "$dir"
@@ -53,7 +52,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug
 
       - name: Print Final APK SHA-1
         run: |
