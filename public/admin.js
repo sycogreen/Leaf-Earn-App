@@ -1,302 +1,385 @@
 (() => {
 "use strict";
-const root=document.getElementById("admin"),API=window.__HATCHABLE__?.api||"/api";
-const state={data:null,tab:"overview",filter:"",verifiedOnly:false,busy:false,codeFor:"",redemptionFilter:"pending",showArchivedTasks:false};let lastDashboardLoad=0,allHistoryCache=[];
-const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const num=v=>Number(v||0).toLocaleString("en-IN");
-const date=v=>v?new Date(v).toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}):"—";
-async function request(path,method="GET",body=null){const headers={"Content-Type":"application/json"};const token=sessionStorage.getItem("leaf_admin_session");if(token)headers["X-Admin-Session"]=token;const opt={method,credentials:"same-origin",headers};if(body)opt.body=JSON.stringify(body);let r,d={};for(let attempt=0;attempt<2;attempt++){r=await fetch(API+path,opt);d={};try{d=await r.json()}catch(e){}if(r.status===429&&d.error==="database_rate_limited"&&attempt===0){const seconds=Math.max(10,Number(r.headers.get("Retry-After")||d.retry_after_seconds||10));await new Promise(resolve=>setTimeout(resolve,(seconds+1)*1000));continue}break}if(r.status===401){if(path==="/admin/verify")throw new Error("Incorrect admin credentials. Please check the ID and password.");sessionStorage.removeItem("leaf_admin_session");showGate("Your admin session is missing or expired. Enter your Leaf Earn admin ID and password again.");throw new Error("Admin verification required")}if(r.status===403){if(d.error==="unauthorized"){sessionStorage.removeItem("leaf_admin_session");showGate("Hatchable ne is admin request ko reject kiya (403). Yeh incorrect password response nahi hai. Console sign-in refresh karke retry karein.");throw new Error("Admin authorization rejected (403)") }sessionStorage.removeItem("leaf_admin_session");showGate(d.error==="admin_session_expired"?"Your admin session expired. Verify again.":"Admin verification is required.");throw new Error("Admin verification required")}if(!r.ok)throw new Error(d.error||"Request failed");return d}
-async function uploadTaskImage(file){
- if(!file)return;
- if(!["image/jpeg","image/png","image/webp","image/gif"].includes(file.type)){message("Choose a JPG, PNG, WebP or GIF image.");return}
- if(file.size>4*1024*1024){message("Image must be 4 MB or smaller.");return}
- const fd=new FormData();fd.append("file",file);
- const headers={};const token=sessionStorage.getItem("leaf_admin_session");if(token)headers["X-Admin-Session"]=token;
- const button=document.getElementById("task-save-button");if(button)button.disabled=true;
- try{
-  const response=await fetch(API+"/admin/task-image-upload",{method:"POST",credentials:"same-origin",headers,body:fd});
-  let data={};try{data=await response.json()}catch{}
-  if(!response.ok)throw new Error(data.error||"Image upload failed");
-  const form=document.getElementById("task-form");form.elements.image_storage_key.value=data.key;
-  document.getElementById("task-image-preview").innerHTML='<img src="'+esc(data.url)+'" alt="Uploaded task image preview" style="width:120px;height:90px;object-fit:cover;border-radius:12px;border:1px solid var(--border)"><small style="display:block;color:var(--muted)">Image uploaded · Save the task to apply it.</small>';
-  message("Task image uploaded. Save the task to apply it.",true);
- }catch(error){message(error.message||"Image upload failed")}
- finally{if(button)button.disabled=false}
+const root = document.getElementById("admin");
+const ALLOWED_ADMINS = ["sycogreen1@gmail.com", "deepakdhamu1@gmail.com"];
+
+const state = {
+  user: null, data: null, tab: "overview", filter: "", verifiedOnly: false,
+  busy: false, redemptionFilter: "pending"
+};
+
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = v => Number(v || 0).toLocaleString("en-IN");
+const date = v => v ? new Date(v).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+
+function message(t, success = false) {
+  const el = document.querySelector(".toast");
+  if (el) el.remove();
+  const n = document.createElement("div");
+  n.className = "toast" + (success ? " toast-success" : "");
+  n.textContent = t;
+  document.body.append(n);
+  setTimeout(() => n.remove(), 3200);
 }
-async function uploadCpxLogo(file){
- if(!file)return;
- if(!["image/jpeg","image/png","image/webp"].includes(file.type)){message("Choose a JPG, PNG or WebP image.");return}
- if(file.size>4*1024*1024){message("Image must be 4 MB or smaller.");return}
- const button=document.querySelector('#cpx-logo-form button[type="submit"]');if(button)button.disabled=true;
- let objectUrl="";
- try{
-  objectUrl=URL.createObjectURL(file);
-  const image=new Image();
-  await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error("Could not read the selected image."));image.src=objectUrl});
-  const scale=Math.min(1,1200/Math.max(image.naturalWidth,image.naturalHeight));
-  const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
-  const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Image compression is unavailable in this browser.");
-  ctx.drawImage(image,0,0,canvas.width,canvas.height);
-  let blob=null;
-  for(const quality of [0.86,0.76,0.66,0.56,0.46]){
-   blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",quality));
-   if(blob&&blob.size<=150*1024)break;
+
+function getFb() {
+  return new Promise((resolve, reject) => {
+    if (window.LeafFirebase) return resolve(window.LeafFirebase);
+    let tries = 0;
+    const t = setInterval(() => {
+      if (window.LeafFirebase) { clearInterval(t); resolve(window.LeafFirebase); }
+      else if (++tries > 40) { clearInterval(t); reject(new Error("Firebase SDK failed to load.")); }
+    }, 100);
+  });
+}
+
+function showGate(note = "Sign in with your authorized Leaf Earn administrator Google account.") {
+  root.innerHTML = `<main style="min-height:100vh;display:grid;place-items:center;padding:22px;background:#F4F6F9">
+    <section style="width:min(430px,100%);background:#fff;border:1px solid #E5E7EB;border-radius:24px;padding:30px;box-shadow:0 18px 55px #244b3512;text-align:center">
+      <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:20px">
+        <img src="/assets/leaf-earn-brand.webp" alt="" width="48" height="48">
+        <div style="font-weight:800;color:#111827;text-align:left">Leaf Earn<small style="display:block;font-size:10px;letter-spacing:1.5px;color:#4B5563">FIREBASE ADMIN CONSOLE</small></div>
+      </div>
+      <h1 style="font-size:24px;color:#111827;margin:0 0 8px">Admin Verification</h1>
+      <p style="color:#4B5563;line-height:1.55;margin:0 0 20px;font-size:13px">${esc(note)}</p>
+      <button id="admin-google-btn" type="button" style="width:100%;border:0;border-radius:12px;background:#16A34A;color:white;padding:14px;font:inherit;font-weight:800;cursor:pointer">Continue with Admin Google Account</button>
+      <a href="/index.html" style="display:block;margin-top:16px;color:#16A34A;font-size:13px;font-weight:700">Open User App ↗</a>
+    </section>
+  </main>`;
+
+  document.getElementById("admin-google-btn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("admin-google-btn");
+    btn.disabled = true; btn.textContent = "Verifying Google Account…";
+    try {
+      const fb = await getFb();
+      const cred = await fb.signInWithGoogleHybrid();
+      const email = String(cred.user?.email || "").toLowerCase();
+      if (!ALLOWED_ADMINS.includes(email)) {
+        await fb.signOutHybrid();
+        throw new Error(`Access denied for ${email}. Only authorized admin accounts can open this console.`);
+      }
+      state.user = cred.user;
+      await load();
+    } catch (err) {
+      showGate(err.message || "Verification failed.");
+    }
+  });
+}
+
+async function load() {
+  try {
+    const fb = await getFb();
+    const [usersSnap, redSnap, promoSnap, taskSnap, refSnap] = await Promise.all([
+      fb.getDocs(fb.collection(fb.db, "users")),
+      fb.getDocs(fb.collection(fb.db, "redemptions")),
+      fb.getDocs(fb.collection(fb.db, "promo_codes")),
+      fb.getDocs(fb.collection(fb.db, "tasks")),
+      fb.getDocs(fb.collection(fb.db, "referrals"))
+    ]);
+
+    const users = usersSnap.docs.map(d => ({ user_id: d.id, ...d.data() }));
+    const redemptions = redSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    const promo_codes = promoSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const tasks = taskSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const referrals = refSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+    const byStatus = { pending: 0, under_review: 0, approved: 0, processing: 0, completed: 0, rejected: 0 };
+    let coinsRedeemed = 0;
+    redemptions.forEach(r => {
+      const st = r.status || "pending";
+      if (byStatus[st] !== undefined) byStatus[st]++;
+      if (st === "completed") coinsRedeemed += Number(r.coin_cost || 0);
+    });
+
+    state.data = {
+      users, redemptions, promo_codes, tasks, referrals,
+      stats: {
+        total_users: users.length,
+        active_users_30d: users.filter(u => (u.account_status || "active") === "active").length,
+        coins_redeemed: coinsRedeemed,
+        pending_redemptions: byStatus.pending,
+        active_tasks: tasks.filter(t => t.active !== false).length,
+        referral_qualified: referrals.filter(r => r.status === "rewarded" || Number(r.checkin_days || 0) >= 3).length,
+        referral_total: referrals.length,
+        redemption_by_status: byStatus
+      }
+    };
+    render();
+  } catch (e) {
+    root.innerHTML = `<div class="admin-shell"><div class="panel"><h1>Admin Load Error</h1><p>${esc(e.message)}</p></div></div>`;
   }
-  if(!blob||blob.size>150*1024)throw new Error("Logo could not be compressed below 150 KB. Choose a simpler or smaller image.");
-  const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("Could not encode the logo."));reader.readAsDataURL(blob)});
-  const input=document.getElementById("cpx-logo-url");if(input)input.value=dataUrl;
-  const preview=document.getElementById("cpx-logo-preview");if(preview)preview.innerHTML='<img src="'+dataUrl+'" alt="Compressed CPX Research logo preview" style="width:100%;height:100%;object-fit:contain">';
-  message("Logo compressed and ready. Press Save CPX Research Logo to publish it.",true);
- }catch(error){message(error.message||"Image compression failed")}
- finally{if(objectUrl)URL.revokeObjectURL(objectUrl);if(button)button.disabled=false}
 }
-async function distributeContest(){if(state.busy)return;state.busy=true;try{const r=await fetch(API+"/admin/contest-distribute",{method:"POST",credentials:"same-origin",redirect:"manual",headers:{"Content-Type":"application/json"}});let d={};try{d=await r.json()}catch(e){}if(r.type==="opaqueredirect"||r.status===0){window.location.assign("https://hatchable.com/console/login");return}if(r.status===401&&d.login_url){window.location.assign(d.login_url);return}if(!r.ok)throw new Error(d.message||d.error||"Secure contest distribution failed");await load(true);message("Contest distribution complete · "+num(d.newly_paid||0)+" new payouts · "+num(d.already_credited||0)+" already credited.",true)}catch(e){message(e.message||"Contest distribution failed")}finally{state.busy=false}}
-function message(t,success=false){const el=document.querySelector(".toast");if(el)el.remove();const n=document.createElement("div");n.className="toast"+(success?" toast-success":"");n.textContent=t;document.body.append(n);setTimeout(()=>n.remove(),3200)}
-const dateIST=v=>v?new Date(v).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:true}):"—";
-async function showUserHistory(userId){
- try{
-  const d=await request("/admin/user-history?user_id="+encodeURIComponent(userId));
-  const rows=(d.transactions||[]).map(t=>{
-   const amount=Number(t.amount||0),kind=String(t.type||"").replaceAll("_"," ");
-   return '<tr><td>'+dateIST(t.created_at)+'</td><td><b>'+esc(t.description||kind||"Coin activity")+'</b><small style="display:block;color:var(--muted)">'+esc(kind)+'</small></td><td style="font-weight:800;color:'+(amount<0?"#b42318":"#16803d")+';white-space:nowrap">'+(amount>0?"+":"")+num(amount)+'</td><td>'+esc(t.status||"completed")+'</td></tr>';
+
+function table(headers, rows) {
+  return `<div class="table-wrap"><table class="data-table"><thead><tr>${headers.map(x => `<th>${x}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function overview() {
+  const s = state.data.stats;
+  const pipeline = ["pending", "under_review", "approved", "processing", "completed", "rejected"];
+  return `<div class="screen-title"><h1>Overview</h1><p>Real-time metrics from Leaf Earn Cloud Firestore.</p></div>
+  <div class="stats-grid admin-kpi-grid">
+    <div class="stat-card"><small>Registered Users</small><strong>${num(s.total_users)}</strong></div>
+    <div class="stat-card"><small>Active Accounts</small><strong>${num(s.active_users_30d)}</strong></div>
+    <div class="stat-card"><small>Coins Redeemed</small><strong>${num(s.coins_redeemed)}</strong></div>
+    <div class="stat-card"><small>Pending Redemptions</small><strong>${num(s.pending_redemptions)}</strong></div>
+    <div class="stat-card"><small>Active Tasks</small><strong>${num(s.active_tasks)}</strong></div>
+    <div class="stat-card"><small>Qualified Referrals</small><strong>${s.referral_qualified} / ${s.referral_total}</strong></div>
+  </div>
+  <section class="redemption-summary admin-pipeline"><div class="eyebrow">REDEMPTION PIPELINE</div>
+    <div class="pipeline-legend">${pipeline.map(k => `<div><span>${k.replaceAll("_", " ")}</span><b>${num(s.redemption_by_status[k] || 0)}</b></div>`).join("")}</div>
+  </section>`;
+}
+
+function usersView() {
+  const f = state.filter.toLowerCase();
+  const list = state.data.users.filter(u =>
+    (!state.verifiedOnly || u.is_verified_creator === true) &&
+    `${u.name || ""} ${u.username || ""} ${u.email || ""} ${u.referral_code || ""}`.toLowerCase().includes(f)
+  );
+  const rows = list.map(u => {
+    const status = u.account_status || "active";
+    return `<tr>
+      <td><b>${esc(u.name || "Leaf User")}</b> <small style="display:block;color:var(--muted)">${esc(u.username || "")} · ${esc(u.email || "")}</small>
+      ${u.is_verified_creator ? '<span class="tag approved">✓ Verified Creator</span>' : ""}</td>
+      <td><b>${num(u.coins || 0)}</b></td>
+      <td>${num(u.lifetime_earned || 0)}</td>
+      <td><span class="tag ${status === "active" ? "" : "rejected"}">${esc(status)}</span></td>
+      <td>${date(u.created_at)}</td>
+      <td style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-soft" data-admin="adjust" data-user="${esc(u.user_id)}">Adjust Coins</button>
+        <button class="btn btn-sm btn-line" data-admin="creator-toggle" data-user="${esc(u.user_id)}" data-enabled="${!u.is_verified_creator}">${u.is_verified_creator ? "Revoke Creator" : "Grant Creator"}</button>
+        <button class="btn btn-sm btn-danger" data-admin="status" data-user="${esc(u.user_id)}" data-status="${esc(status)}">${status === "active" ? "Suspend" : "Activate"}</button>
+      </td>
+    </tr>`;
   }).join("");
-  const markup='<div id="user-history-overlay" style="position:fixed;inset:0;z-index:10000;background:rgba(10,20,14,.62);display:flex;justify-content:flex-end"><section role="dialog" aria-modal="true" aria-label="User coin transaction history" style="width:min(760px,100%);height:100%;overflow:auto;background:#fff;padding:22px;box-shadow:-12px 0 40px rgba(0,0,0,.2)"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="eyebrow">MANAGEMENT · USERS</div><h2 style="margin:5px 0">Coin transaction history</h2><p style="margin:0;color:var(--muted)">'+esc(d.user?.username||"Leaf user")+' · '+esc(userId)+'</p>'+(d.user?.is_verified_creator?'<span class="tag approved" style="display:inline-flex;align-items:center;gap:4px;margin-top:8px">✓ Verified Creator</span>':'')+'</div><button class="btn btn-line btn-sm" data-admin="history-close">Close</button></div><div style="margin:16px 0" class="notice">'+esc(d.note||"Recorded coin activity · Chronological order · All timestamps in IST")+'</div>'+table(["Date & time (IST)","Type / source","Coins","Status"],rows||'<tr><td colspan="4">No coin transactions found for this user.</td></tr>')+'</section></div>';
-  document.getElementById("user-history-overlay")?.remove();root.insertAdjacentHTML("beforeend",markup);
- }catch(e){message("Could not load coin history: "+e.message)}
+
+  return `<div class="screen-title"><h1>User Management</h1><p>Manage balances, Verified Creator badges, and account status.</p></div>
+  <div class="field"><label>Search users</label><input id="user-search" placeholder="Search name, @username, email or referral code" value="${esc(state.filter)}"></div>
+  ${table(["User", "Coins", "Lifetime", "Status", "Joined", "Actions"], rows || '<tr><td colspan="6">No users found.</td></tr>')}`;
 }
-async function showAllUserHistory(){
- try{
-  const d=await request("/admin/all-user-history");
-  allHistoryCache=Array.isArray(d.transactions)?d.transactions:[];
-  const userRows=(d.users||[]).map(u=>'<tr><td><b>'+esc(u.username||"Leaf user")+'</b><small style="display:block;color:var(--muted)">'+esc(u.email||"")+'</small></td><td>'+num(u.entry_count)+'</td><td>'+num(u.positive_coins)+'</td><td>'+num(u.negative_coins)+'</td><td>'+num(u.net_recorded_coins)+'</td><td>'+dateIST(u.first_activity)+'</td><td>'+dateIST(u.last_activity)+'</td></tr>').join("");
-  const historyRows=allHistoryCache.map(t=>'<tr><td>'+esc(t.created_at_ist||dateIST(t.created_at))+'</td><td><b>'+esc(t.username||"Leaf user")+'</b><small style="display:block;color:var(--muted)">'+esc(t.email||"")+'</small></td><td>'+esc(String(t.type||"").replaceAll("_"," "))+'</td><td style="font-weight:800;color:'+(Number(t.amount)<0?"#b42318":"#16803d")+';white-space:nowrap">'+(Number(t.amount)>0?"+":"")+num(t.amount)+'</td><td>'+esc(t.status||"recorded")+'</td><td>'+esc(t.source||"")+'</td></tr>').join("");
-  const markup='<div id="user-history-overlay" style="position:fixed;inset:0;z-index:10000;background:rgba(10,20,14,.62);display:flex;justify-content:flex-end"><section role="dialog" aria-modal="true" aria-label="All users transaction history" style="width:min(1100px,100%);height:100%;overflow:auto;background:#fff;padding:22px;box-shadow:-12px 0 40px rgba(0,0,0,.2)"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div><div class="eyebrow">MANAGEMENT · USERS</div><h2 style="margin:5px 0">All users’ transaction history</h2><p style="margin:0;color:var(--muted)">As of '+esc(dateIST(d.as_of))+' · All dates shown in IST</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-sm" data-admin="export-all-history">Export CSV</button><button class="btn btn-line btn-sm" data-admin="history-close">Close</button></div></div><div class="notice" style="margin:16px 0">'+esc(d.note||"Read-only history. Does not calculate wallet balances.")+'</div><div class="stats-grid"><div class="stat-card"><small>Real user accounts</small><strong>'+num(d.user_count)+'</strong></div><div class="stat-card"><small>History records</small><strong>'+num(d.transaction_count)+'</strong></div><div class="stat-card"><small>Transaction table rows</small><strong>'+num(d.source_counts?.coin_transactions||0)+'</strong></div><div class="stat-card"><small>Unmatched earning entries</small><strong>'+num(d.source_counts?.leaderboard_earnings||0)+'</strong></div></div><h3>User-wise summary</h3>'+table(["User","Entries","Positive coins","Negative coins","Net recorded (not balance)","First activity (IST)","Latest activity (IST)"],userRows||'<tr><td colspan="7">No users found.</td></tr>')+'<h3 style="margin-top:22px">All recorded activity · newest first</h3>'+table(["Date & time (IST)","User","Activity type","Coins","Record status","Source"],historyRows||'<tr><td colspan="6">No history records found.</td></tr>')+'</section></div>';
-  document.getElementById("user-history-overlay")?.remove();root.insertAdjacentHTML("beforeend",markup);
- }catch(e){message("Could not load all users’ history: "+e.message)}
+
+function redemptionsView() {
+  const filters = ["pending", "under_review", "approved", "completed", "rejected"];
+  const selected = state.redemptionFilter || "pending";
+  const rows = state.data.redemptions.filter(r => (r.status || "pending") === selected).map(r => {
+    const gift = r.payment_method !== "upi", id = esc(r.id);
+    let action = "";
+    if (!["completed", "rejected"].includes(r.status)) {
+      if (gift) {
+        action = `<form class="issue-code-form" data-request="${id}" data-uid="${esc(r.uid)}" data-inr="${r.gift_value_inr}">
+          <div class="field"><label>Google Play Redeem Code</label><input name="gift_card_code" placeholder="Enter gift card code" required></div>
+          <button class="btn btn-sm">Approve &amp; Send Code</button>
+        </form>`;
+      } else {
+        action = `<div class="field"><label>Bank UTR / Reference</label><input id="utr-${id}" placeholder="Enter UTR number"></div>
+          <button class="btn btn-sm" data-admin="mark-paid" data-id="${id}" data-uid="${esc(r.uid)}" data-inr="${r.gift_value_inr}">Mark Paid</button>`;
+      }
+      action += `<div class="redemption-admin-actions" style="margin-top:8px">
+        <button class="btn btn-sm btn-danger" data-admin="reject-redemption" data-id="${id}" data-uid="${esc(r.uid)}" data-coins="${r.coin_cost}">Reject &amp; Refund ${num(r.coin_cost)} Coins</button>
+      </div>`;
+    }
+    return `<article class="redemption-admin-card">
+      <div class="redemption-admin-top"><div><b>${esc(r.email || "User")}</b><small>${date(r.created_at)}</small></div><span class="tag">${esc(r.status)}</span></div>
+      <div class="redemption-admin-value"><div><small>${gift ? "Google Play Gift Card" : "UPI Payout"}</small><strong>₹${num(r.gift_value_inr)}</strong></div><div><small>Coins Held</small><strong>${num(r.coin_cost)}</strong></div></div>
+      ${r.upi_id ? `<div class="redemption-admin-meta"><small>UPI ID: <b>${esc(r.upi_id)}</b></small></div>` : ""}
+      ${r.gift_card_code ? `<div class="issued-code"><small>Sent Code</small><b>${esc(r.gift_card_code)}</b></div>` : ""}
+      ${r.fulfillment_reference ? `<div class="redemption-admin-meta"><small>UTR: <b>${esc(r.fulfillment_reference)}</b></small></div>` : ""}
+      ${action}
+    </article>`;
+  }).join("");
+
+  return `<div class="screen-title"><h1>Withdrawal Requests</h1><p>Approve payouts or reject and automatically refund coins.</p></div>
+  <div class="tabs redemption-filter-tabs">${filters.map(f => `<button data-admin="redemption-filter" data-filter="${f}" class="${selected === f ? "active" : ""}">${f.replaceAll("_", " ")}</button>`).join("")}</div>
+  <div class="redemption-admin-list">${rows || `<div class="panel"><div class="empty">No ${selected.replaceAll("_", " ")} requests.</div></div>`}</div>`;
 }
-function exportAllUserHistory(){
- const rows=allHistoryCache;
- if(!rows.length){message("There are no history records to export.");return}
- const headers=["Date & time (IST)","UTC timestamp","User","Email","User ID","Activity type","Coins","Status","Source","Transaction ID","Reference"];
- const cell=v=>{let s=String(v??"");if(/^[=+@\-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
- const csv=[headers.map(cell).join(","),...rows.map(t=>[
-  t.created_at_ist,t.created_at,t.username,t.email,t.user_id,t.type,t.amount,t.status,t.source,t.txn_id,t.reference_key
- ].map(cell).join(","))].join("\r\n");
- const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"});
- const url=URL.createObjectURL(blob),a=document.createElement("a");
- a.href=url;a.download="leaf-earn-all-user-history-IST.csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
- message("CSV exported · "+num(rows.length)+" history records.",true);
+
+function promoView() {
+  const rows = state.data.promo_codes.map(p => `<tr>
+    <td><b>${esc(p.id)}</b></td>
+    <td>+${num(p.reward)} coins</td>
+    <td><span class="tag ${p.active ? "" : "neutral"}">${p.active ? "Active" : "Inactive"}</span></td>
+    <td>
+      <button class="btn btn-sm btn-line" data-admin="promo-toggle" data-id="${esc(p.id)}" data-active="${!p.active}">${p.active ? "Deactivate" : "Activate"}</button>
+      <button class="btn btn-sm btn-danger" data-admin="promo-delete" data-id="${esc(p.id)}">Delete</button>
+    </td>
+  </tr>`).join("");
+
+  return `<div class="screen-title"><h1>Promo Codes</h1><p>Create instant bonus codes for users.</p></div>
+  <div class="panel" style="margin-bottom:14px"><form id="promo-form">
+    <div class="stats-grid">
+      <div class="field"><label>Promo Code</label><input name="code" placeholder="LEAF100" required style="text-transform:uppercase"></div>
+      <div class="field"><label>Coin Reward</label><input name="reward" type="number" min="1" value="50" required></div>
+    </div>
+    <button class="btn">Create Promo Code</button>
+  </form></div>
+  ${table(["Code", "Reward", "Status", "Action"], rows || '<tr><td colspan="4">No promo codes yet.</td></tr>')}`;
 }
-function showGate(note="Verify your administrator password to continue.") {
- root.innerHTML='<main style="min-height:100vh;display:grid;place-items:center;padding:22px;background:#F4F6F9"><section style="width:min(430px,100%);background:#fff;border:1px solid #E5E7EB;border-radius:24px;padding:30px;box-shadow:0 18px 55px #244b3512"><div style="display:flex;align-items:center;gap:12px;margin-bottom:24px"><img src="/assets/leaf-earn-brand.webp" alt="" width="48" height="48"><div style="font-weight:800;color:#111827">Leaf Earn<small style="display:block;font-size:10px;letter-spacing:1.5px;color:#4B5563">SECURE ADMIN ACCESS</small></div></div><h1 style="font-size:26px;color:#111827;margin:0 0 8px">Admin Verification</h1><p style="color:#4B5563;line-height:1.6;margin:0 0 20px">Sign in with your Leaf Earn administrator ID and password. Use the same admin account on any device.</p><form id="admin-verify-form"><label for="admin-gate-email" style="display:block;font-size:13px;font-weight:700;margin-bottom:7px">Admin ID</label><input id="admin-gate-email" type="email" value="sycogreen1@gmail.com" autocomplete="username" required style="box-sizing:border-box;width:100%;padding:14px;border:1px solid #D1D5DB;border-radius:12px;font:inherit;margin-bottom:12px"><label for="admin-gate-password" style="display:block;font-size:13px;font-weight:700;margin-bottom:7px">Admin Password</label><input id="admin-gate-password" type="password" autocomplete="current-password" required style="box-sizing:border-box;width:100%;padding:14px;border:1px solid #D1D5DB;border-radius:12px;font:inherit;margin-bottom:12px"><button id="admin-gate-submit" type="submit" style="width:100%;border:0;border-radius:12px;background:#16A34A;color:white;padding:14px;font:inherit;font-weight:800;cursor:pointer">Verify &amp; Open Dashboard</button><p id="admin-gate-error" role="alert" style="min-height:20px;color:#a33b32;font-size:12px;margin:12px 0 0">'+esc(note)+'</p></form><a href="/" style="display:block;text-align:center;margin-top:18px;color:#16A34A;font-size:13px;font-weight:700">Return to Home</a></section></main>';
- const form=document.getElementById("admin-verify-form");
- form?.addEventListener("submit",async event=>{event.preventDefault();const input=document.getElementById("admin-gate-password"),email=document.getElementById("admin-gate-email"),button=document.getElementById("admin-gate-submit"),error=document.getElementById("admin-gate-error");button.disabled=true;button.textContent="Verifying…";error.textContent="";try{const response=await fetch(API+"/admin/verify",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:email.value.trim(),password:input.value})});const data=await response.json().catch(()=>({}));if(!response.ok){if(response.status===403){throw new Error("Hatchable admin authorization rejected this request (403). Password was not checked. Refresh your Hatchable Console sign-in and retry.")}throw new Error(response.status===401?"Incorrect password. Please try again.":data.error||"Verification failed.")}sessionStorage.setItem("leaf_admin_session",data.token);input.value="";await load(true)}catch(error){document.getElementById("admin-gate-error").textContent=error.message||"Could not verify. Try again."}finally{if(document.getElementById("admin-gate-submit")){button.disabled=false;button.textContent="Verify & Open Dashboard"}}});
+
+function announcementsView() {
+  return `<div class="screen-title"><h1>Announcements</h1><p>Publish a global banner notice stored in Firestore.</p></div>
+  <div class="panel"><form id="announce-form">
+    <div class="field"><label>Title</label><input name="title" required maxlength="100"></div>
+    <div class="field"><label>Message</label><textarea name="body" rows="3" required maxlength="500"></textarea></div>
+    <button class="btn">Publish Notice</button>
+  </form></div>`;
 }
-async function initGate(){
- try{const token=sessionStorage.getItem("leaf_admin_session");if(!token){showGate();return}const identity=await fetch(API+"/admin/whoami",{credentials:"same-origin",cache:"no-store",headers:{"X-Admin-Session":token}});const info=await identity.json().catch(()=>({}));if(!identity.ok||!info.ok||String(info.email||"").trim().toLowerCase()!=="sycogreen1@gmail.com"){sessionStorage.removeItem("leaf_admin_session");showGate("Your admin session expired. Enter your Leaf Earn admin ID and password again.");return}state.data=await request("/admin/dashboard");lastDashboardLoad=Date.now();render()}catch(error){sessionStorage.removeItem("leaf_admin_session");showGate("Could not verify the admin session: "+(error?.message||"network error")+". Please sign in again.");}
-}
-async function load(force=false){try{const wait=force?0:Math.max(0,10000-(Date.now()-lastDashboardLoad));if(wait)await new Promise(resolve=>setTimeout(resolve,wait));state.data=await request("/admin/dashboard");lastDashboardLoad=Date.now();render()}catch(e){root.innerHTML='<div class="admin-shell"><div class="panel"><h1>Leaf Earn Admin</h1><p>'+esc(e.message)+'</p><a href="/" class="btn btn-soft">Back to app</a></div></div>'}}
-function table(headers,rows){return '<div class="table-wrap"><table class="data-table"><thead><tr>'+headers.map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>'+rows+'</tbody></table></div>'}
-function stats(){const s=state.data.stats||{},pipeline=["pending","under_review","approved","processing","completed","rejected"],total=pipeline.reduce((n,k)=>n+Number(s.redemption_by_status?.[k]||0),0);return '<div class="stats-grid admin-kpi-grid">'+[["Registered Users",s.total_users],["Active 30d",s.active_users_30d],["Coins Redeemed",s.coins_redeemed],["Pending Redemptions",s.pending_redemptions],["Active Tasks",s.active_tasks],["Qualified Referrals",(Number(s.referral_qualified)||0)+" / "+(Number(s.referral_total)||0)]].map(x=>'<div class="stat-card"><small>'+x[0]+'</small><strong>'+(x[0]==="Qualified Referrals"?x[1]:num(x[1]))+'</strong></div>').join("")+'</div><section class="redemption-summary admin-pipeline"><div class="eyebrow">REDEMPTION PIPELINE</div><div class="pipeline-track">'+pipeline.map(k=>'<span class="pipeline-segment pipeline-'+k+'" style="flex:'+Math.max(0,Number(s.redemption_by_status?.[k]||0))+';min-width:'+(Number(s.redemption_by_status?.[k]||0)>0?'4px':'0')+'" title="'+k.replaceAll("_"," ")+' · '+num(s.redemption_by_status?.[k]||0)+'"></span>').join("")+'</div><div class="pipeline-legend">'+pipeline.map(k=>'<div><span>'+k.replaceAll("_"," ")+'</span><b>'+num(s.redemption_by_status?.[k]||0)+'</b></div>').join("")+'</div><small class="pipeline-total">'+num(total)+' total withdrawal requests</small></section>'}
-function dataIntegrity(){
- const d=state.data.data_integrity||{};
- const rows=[
-  ["Wallet records",num(d.wallet_rows),"No wallet rows exist; current user balances cannot be verified."],
-  ["Coin transaction records",num(d.transaction_rows),"No transaction rows exist; this is not proof that no historical payouts occurred."],
-  ["Recorded earning ledger",num(d.earning_rows)+" entries · "+num(d.recorded_positive_earnings)+" coins","Recorded positive earning entries only; not a wallet balance."],
-  ["User/profile records",num(d.user_rows)+" users · "+num(d.test_user_rows)+" test · "+num(d.leaf_profile_rows)+" Leaf profiles · "+num(d.public_profile_rows)+" public profiles","One test account is separated; public profile usernames are used because Leaf profiles are empty."],
-  ["Referral rows marked credited",num(d.referral_credited_rows)+" / "+num(d.referral_total)+" · "+num(d.referral_flagged_coins)+" coins","Status flags and reward amounts stored in referrals."],
-  ["Referral earning-ledger mirror",num(d.referral_ledger_rows)+" entries · "+num(d.referral_ledger_coins)+" coins","Recorded referral_reward entries in leaderboard_earnings."],
-  ["Unmatched referral mirror",num(d.referral_missing_mirrors)+" records · "+num(d.referral_mirror_gap)+" coins","Referral rows marked credited but with no matching earning or completed transaction row."],
-  ["Weekly contest · joined users",num(d.weekly_participants)+" participants · "+num(d.weekly_participant_score_total)+" score coins","Current score projection used for contest standings."],
-  ["Legacy weekly join totals",num(d.weekly_legacy_participant_total)+" coins · gap "+num(d.weekly_projection_gap),"Old weekly_contest_coin_totals projection; no longer used for contest_join display."]
- ];
- return '<section class="panel data-integrity-panel"><div class="screen-title"><h2>Data Integrity Audit</h2><p>Cross-checks from separate database sources. These figures are not merged into wallet balances.</p></div>'+table(["Source","Stored value","What it means"],rows.map(r=>'<tr><td><b>'+r[0]+'</b></td><td>'+r[1]+'</td><td>'+r[2]+'</td></tr>').join(""))+'</section>';
-}
-function overviewLegacy(){return '<div class="screen-title"><h1>Overview</h1><p>Real-time totals from the Leaf Earn database.</p></div>'+stats()+'<div class="two-col"><div class="panel"><h3>Operational checks</h3><p>Gift cards are issued only when an authorized code is entered by an administrator.</p><div class="activity-list"><div class="activity-row"><span>Pending redemption requests</span><b>'+num(state.data.stats.pending_redemptions)+'</b></div><div class="activity-row"><span>Task submissions awaiting review</span><b>'+num(state.data.stats.pending_task_reviews)+'</b></div><div class="activity-row"><span>Qualified referrals</span><b>'+num(state.data.stats.referral_qualified)+'</b></div></div></div><div class="panel"><h3>Send an announcement</h3><form id="announce-form"><div class="field"><label>Title</label><input name="title" maxlength="100" required></div><div class="field"><label>Message</label><textarea name="body" rows="3" maxlength="500" required></textarea></div><button class="btn">Send to active users</button></form></div></div>'}
-function cpxSurveyPanel(){
- const enabled=state.data.cpx_surveys_enabled===true;
- const endpoint="https://leaf-earn.hatchable.site/api/postback/cpx?status={status}&trans_id={trans_id}&user_id={user_id}&amount_local={amount_local}&amount_usd={amount_usd}&hash={secure_hash}";
- const savedLogo=String(state.data.settings.find(x=>x.setting_key==="cpx_research_logo_url")?.setting_value||"");
- return '<section class="panel" style="margin:16px 0;border:1px solid #d8e5d7"><div class="screen-title"><h2>CPX Research · Surveys</h2><p>App ID 38109 · Server-signed survey wall and verified reward callbacks.</p></div><label style="display:flex;align-items:center;gap:12px;padding:12px 0;font-weight:800"><input type="checkbox" data-admin="cpx-toggle" '+(enabled?'checked':'')+' style="width:20px;height:20px;accent-color:#16A34A">Enable CPX Research Surveys Wall</label><div class="notice">'+(enabled?'Surveys are enabled. Users need an active account and either a DOB confirming age 18+ or a recorded adult eligibility consent.':'Feature is OFF. The Home card remains Coming Soon and the survey page is unavailable.')+'</div><form id="cpx-logo-form" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)"><h3 style="margin:0 0 10px">Image / Logo Upload</h3><div class="field"><label>Upload image file</label><input id="cpx-logo-file" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG, WebP or GIF · max 4 MB</small></div><div class="field"><label>Or image URL (optional)</label><input id="cpx-logo-url" name="image_url" type="text" inputmode="url" maxlength="210000" placeholder="https://... or uploaded image data" value="'+esc(savedLogo)+'"></div><div id="cpx-logo-preview" style="width:112px;height:112px;border:1px solid var(--border);border-radius:14px;background:#f4f6f9;display:flex;align-items:center;justify-content:center;overflow:hidden;margin:8px 0 12px">'+(savedLogo?'<img src="'+esc(savedLogo)+'" alt="CPX Research logo preview" style="width:100%;height:100%;object-fit:contain">':'<span style="font-size:34px">📊</span>')+'</div><button class="btn" type="submit">Save CPX Research Logo</button></form><div class="field" style="margin-top:14px"><label>Live CPX Postback URL</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="cpx-postback-url" readonly value="'+esc(endpoint)+'" style="min-width:0;flex:1"><button type="button" class="btn btn-sm" data-admin="copy-cpx-postback">Copy</button></div></div><small style="display:block;color:var(--muted);line-height:1.5;margin-top:9px">Set CPX_SECURE_HASH in Project Setup before enabling. The secret is never displayed here. Callback credits use the existing coin wallet and weekly contest earning pipeline.</small></section>';
-}
-function cpxAlertsPanel(){
- const alerts=Array.isArray(state.data.cpx_alerts)?state.data.cpx_alerts:[];
- const rows=alerts.map(a=>'<tr><td><span class="tag '+(a.severity==='critical'?'rejected':a.severity==='warning'?'pending':'neutral')+'">'+esc(a.severity)+'</span></td><td><b>'+esc(a.title)+'</b><small style="display:block;color:var(--muted);max-width:420px;white-space:normal">'+esc(a.message)+'</small></td><td>'+esc(a.user_id||'—')+'</td><td>'+esc(a.transaction_id||'—')+'</td><td>'+dateIST(a.created_at)+'</td><td><button class="btn btn-sm btn-line" data-admin="cpx-alert-resolve" data-id="'+esc(a.id)+'">Mark reviewed</button></td></tr>').join("");
- return '<section class="panel" style="margin:16px 0"><div class="screen-title"><h2>Admin Alerts · CPX &amp; Fraud Monitoring</h2><p>Signed callbacks awaiting eligibility, unmatched accounts, and transaction-ID conflicts.</p></div>'+table(["Severity","Alert","User ID","Transaction ID","Created (IST)","Action"],rows||'<tr><td colspan="6">No open CPX alerts.</td></tr>')+'</section>';
-}
-function overview(){
- const c=state.data.contest||{},rows=(c.standings||[]).map(x=>'<tr><td>#'+x.rank+'</td><td>'+esc(x.username||x.user_id)+'</td><td>'+num(x.coins)+'</td></tr>').join("");
- const contest='<section class="panel contest-admin-panel"><div class="screen-title"><h2>Weekly Contest · Live Standings</h2><p>Current Sunday–Saturday contest · Week starting '+esc(c.week_start||"No week data")+'</p></div>'+table(["Rank","Participant","Coins earned"],rows||'<tr><td colspan="3">No participants have joined the contest\'s contest yet.</td></tr>')+'<small>Live standings include every account that joined the current contest. Weekly prizes are distributed after the contest period closes.</small></section>';
- return '<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>'+stats()+contest;
-}
-function users(){const f=state.filter.toLowerCase();const verifiedUsers=state.data.users.filter(u=>u.is_verified_creator===true);const visibleUsers=state.data.users.filter(u=>(!state.verifiedOnly||u.is_verified_creator===true)&&(u.username+" "+u.email+" "+u.user_id+" "+u.referral_code).toLowerCase().includes(f));const rows=visibleUsers.map(u=>'<tr><td><button type="button" class="btn btn-sm btn-line" data-copy-username="'+esc("@"+String(u.username||"").replace(/^@+/,""))+'" title="Tap to copy username">'+esc("@"+String(u.username||"").replace(/^@+/,""))+' ⧉</button> '+(u.is_verified_creator?'<span class="tag approved" style="display:inline-flex;align-items:center;gap:4px">✓ Verified Creator</span>':'')+'<small style="display:block;color:var(--muted)">'+esc(u.email||'No email on account')+'</small><small style="display:block;color:var(--muted)">'+esc(u.user_id.slice(0,15))+'…</small></td><td>'+(u.wallet_available?num(u.balance):"Unavailable")+'</td><td>'+(u.wallet_available?num(u.lifetime_earned):"Unavailable")+'</td><td><span class="tag '+(u.account_status==="active"?"":"rejected")+'">'+esc(u.account_status)+'</span></td><td>'+num(u.recent_referrals_7d||0)+' referrals in 7 days '+(Number(u.recent_referrals_7d||0)>=5?'<span class="tag rejected">Review pattern</span>':'')+'</td><td>'+date(u.created_at)+'</td><td><button class="btn btn-sm btn-soft" data-admin="view-history" data-user="'+esc(u.user_id)+'">View History</button> <button class="btn btn-sm btn-line" data-admin="creator-toggle" data-user="'+esc(u.user_id)+'" data-enabled="'+(!u.is_verified_creator)+'">'+(u.is_verified_creator?'Revoke Creator':'Grant Creator')+'</button> <button class="btn btn-sm btn-soft" data-admin="adjust" data-user="'+esc(u.user_id)+'">Adjust coins</button> <button class="btn btn-sm btn-line" data-admin="status" data-user="'+esc(u.user_id)+'" data-status="'+esc(u.account_status)+'">'+(u.account_status==="active"?"Suspend":"Reactivate")+'</button> '+(u.account_status==="banned"?"":'<button class="btn btn-sm btn-danger" data-admin="ban" data-user="'+esc(u.user_id)+'">Ban</button>')+' <button class="btn btn-sm btn-danger" data-admin="remove-user" data-user="'+esc(u.user_id)+'">Delete in Hatchable</button>'+'</td></tr>').join("");return '<div class="screen-title"><h1>User management</h1><p>Available coins and lifetime earned use the stored wallet when available, with verified earning-ledger totals as the fallback. Permanent account deletion must be started in Hatchable Console → Users. The platform deletion hook then removes all Leaf Earn records and the sign-in account together.</p><button class="btn btn-soft" data-admin="all-user-history">View all users’ transaction history</button></div><section class="panel" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h3 style="margin:0">Verified Creators · '+num(verifiedUsers.length)+'</h3><p style="margin:4px 0;color:var(--muted)">Users with an active admin-granted badge</p></div><button type="button" class="btn '+(state.verifiedOnly?'':'btn-line')+'" data-verified-filter="true">'+(state.verifiedOnly?'Show all users':'Show verified only')+'</button></div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">'+(verifiedUsers.map(v=>'<span class="tag approved">✓ '+esc(v.username||v.email||'User')+'</span>').join('')||'<span style="color:var(--muted)">No active Verified Creator badges.</span>')+'</div></section><section class="panel" style="margin-bottom:14px"><h3>Exclusive Creator Badge</h3><p>Grant or revoke the Verified Creator badge using the member’s exact @username or registered email address. This does not award XP or coins.</p><form id="creator-badge-form" style="display:flex;gap:8px;flex-wrap:wrap"><input name="username" type="text" autocomplete="off" placeholder="@username or email address" required maxlength="254" style="flex:1;min-width:160px"><select name="enabled"><option value="true">Grant badge</option><option value="false">Revoke badge</option></select><button class="btn" type="submit">Apply</button></form></section><div class="field"><label>Search users</label><input id="user-search" placeholder="Search username, user ID or referral code" value="'+esc(state.filter)+'"></div>'+table(["User","Available coins","Lifetime earned","Status","Referral pattern","Joined","Actions"],rows||'<tr><td colspan="7">No users match your search.</td></tr>')}
-function redemptionsLegacy(){
- const rows=state.data.redemptions.map(r=>{
-  const badge=r.status==="rejected"?"rejected":r.status==="completed"?"approved":r.status==="approved"?"approved":"pending";
-  const gift=r.payment_method!=="upi";
-  let actions="";
-  if(r.status==="pending" && gift && state.codeFor!==r.id){
-   actions='<button class="btn btn-sm" data-admin="accept-redemption" data-id="'+esc(r.id)+'">Accept</button><button class="btn btn-sm btn-danger" data-admin="redemption-status" data-id="'+esc(r.id)+'" data-status="rejected">Reject</button>';
-  } else if(r.status==="pending" && gift && state.codeFor===r.id){
-   actions='<form class="issue-code-form" data-request="'+esc(r.id)+'"><div class="field"><label>Google Play gift-card code</label><input name="gift_card_code" maxlength="100" autocomplete="off" placeholder="Enter the authorized code" required></div><button class="btn btn-sm">Send code to user</button><button type="button" class="btn btn-sm btn-line" data-admin="cancel-code">Cancel</button></form>';
-  } else if(r.status==="pending" && !gift){
-   actions='<button class="btn btn-sm" data-admin="redemption-status" data-id="'+esc(r.id)+'" data-status="approved">Accept</button><button class="btn btn-sm btn-danger" data-admin="redemption-status" data-id="'+esc(r.id)+'" data-status="rejected">Reject</button>';
+
+function body() {
+  switch (state.tab) {
+    case "overview": return overview();
+    case "users": return usersView();
+    case "redemptions": return redemptionsView();
+    case "promo": return promoView();
+    case "announcements": return announcementsView();
+    default: return overview();
   }
-  const code=r.gift_card_code?'<div class="issued-code"><small>Code issued</small><b>'+esc(r.gift_card_code)+'</b></div>':'';
-  return '<article class="redemption-admin-card"><div class="redemption-admin-top"><div><b>'+esc(r.username||"Leaf user")+'</b><small>'+esc(r.user_id.slice(0,14))+'… · '+date(r.created_at)+'</small></div><span class="tag '+badge+'">'+esc(r.status.replaceAll("_"," "))+'</span></div><div class="redemption-admin-value"><div><small>'+(gift?'Google Play Gift Card':'UPI payout')+'</small><strong>₹'+num(r.gift_value_inr)+'</strong></div><div><small>Coins held</small><strong>✦ '+num(r.coin_cost)+'</strong></div></div><div class="redemption-admin-meta"><small>Request ID: '+esc(r.id)+'</small>'+(r.payment_method==='upi'&&r.upi_id?'<small>UPI ID: <b>'+esc(r.upi_id)+'</b></small>':'')+(r.fulfillment_reference?'<small>Payment reference: '+esc(r.fulfillment_reference)+'</small>':'')+(r.refunded_at?'<small class="refund-label">Coins refunded · '+date(r.refunded_at)+'</small>':'')+'</div>'+code+(actions?'<div class="redemption-admin-actions">'+actions+'</div>':'')+'</article>';
- }).join("");
- return '<div class="screen-title"><h1>Withdrawal requests</h1><p>Accept or reject each request. For Google Play, enter the authorized gift-card code after accepting; it is delivered to the user account.</p></div><div class="redemption-admin-list">'+(rows||'<div class="panel"><div class="empty">🎁<b>No withdrawal requests</b>New Google Play and UPI requests appear here.</div></div>')+'</div>';
 }
-function redemptions(){
- const filters=["pending","under_review","approved","completed","rejected"];
- const selected=state.redemptionFilter||"pending";
- const rows=state.data.redemptions.filter(r=>r.status===selected).map(r=>{
-  const gift=r.payment_method!=="upi",id=esc(r.id),status=esc(r.status);
-  let action="";
-  if(!["completed","rejected"].includes(r.status)){
-   if(gift) action='<form class="issue-code-form" data-request="'+id+'"><div class="field"><label>Redeem Code</label><input name="gift_card_code" maxlength="100" autocomplete="off" placeholder="Enter authorized Google Play code" required></div><button class="btn btn-sm">Approve &amp; Send Code</button></form>';
-   else action='<div class="field"><label>Transaction UTR / Reference Number</label><input id="utr-'+id+'" maxlength="100" placeholder="Enter actual bank UTR"></div><button class="btn btn-sm" data-admin="mark-paid" data-id="'+id+'">Mark Paid</button>';
-   action+='<div class="redemption-admin-actions"><button class="btn btn-sm btn-line" data-admin="redemption-status" data-id="'+id+'" data-status="under_review">Move to Under Review</button><button class="btn btn-sm btn-danger" data-admin="redemption-status" data-id="'+id+'" data-status="rejected">Reject with Reason</button></div>';
+
+function render() {
+  const tabs = [["overview", "Overview"], ["redemptions", "Redemptions"], ["users", "Users"], ["promo", "Promo Codes"], ["announcements", "Announcements"]];
+  const pendingCount = state.data.stats?.pending_redemptions || 0;
+  root.innerHTML = `<div class="admin-shell">
+    <header class="topbar admin-topbar">
+      <div class="brand"><div class="brand-mark brand-mark-full"><img class="brand-full-logo" src="/assets/leaf-earn-brand.webp" alt="Leaf Earn" width="44" height="44"></div><div>Leaf Earn · Admin<small>FIREBASE CONTROL CENTRE</small></div></div>
+      <div class="top-actions"><a href="/index.html" class="btn btn-soft btn-sm">User App ↗</a><button class="btn btn-line btn-sm" id="refresh">Refresh</button><button class="btn btn-danger btn-sm" id="admin-signout">Sign Out</button></div>
+    </header>
+    <nav class="admin-mobile-tabs">${tabs.map(([id, label]) => `<button type="button" data-tab="${id}" class="${state.tab === id ? "active" : ""}"><span>${label}</span>${id === "redemptions" && pendingCount > 0 ? `<b class="admin-nav-count admin-nav-alert"><i></i>${pendingCount}</b>` : ""}</button>`).join("")}</nav>
+    <main class="admin-main" style="padding:16px">${body()}</main>
+  </div>`;
+}
+
+root.addEventListener("click", async e => {
+  if (e.target.id === "refresh") { await load(); message("Refreshed", true); return; }
+  if (e.target.id === "admin-signout") { const fb = await getFb(); await fb.signOutHybrid(); showGate(); return; }
+  const tab = e.target.closest("[data-tab]");
+  if (tab) { state.tab = tab.dataset.tab; render(); return; }
+  const b = e.target.closest("[data-admin]");
+  if (!b) return;
+  const a = b.dataset.admin;
+  const fb = await getFb();
+
+  try {
+    if (a === "redemption-filter") { state.redemptionFilter = b.dataset.filter; render(); }
+    else if (a === "adjust") {
+      const amt = Number(prompt("Enter coins to add (or negative like -50 to deduct):"));
+      if (!amt || Number.isNaN(amt)) return;
+      const uid = b.dataset.user;
+      await fb.updateDoc(fb.doc(fb.db, "users", uid), {
+        coins: fb.increment(amt),
+        ...(amt > 0 ? { lifetime_earned: fb.increment(amt) } : {})
+      });
+      await fb.addDoc(fb.collection(fb.db, "users", uid, "transactions"), {
+        title: amt > 0 ? "Admin Bonus Adjustment" : "Admin Balance Adjustment",
+        amount: amt, status: "completed", created_at: new Date().toISOString()
+      });
+      message("Balance updated!", true); await load();
+    }
+    else if (a === "creator-toggle") {
+      const enabled = b.dataset.enabled === "true";
+      await fb.updateDoc(fb.doc(fb.db, "users", b.dataset.user), { is_verified_creator: enabled });
+      message(enabled ? "Verified Creator granted!" : "Creator badge revoked.", true); await load();
+    }
+    else if (a === "status") {
+      const next = b.dataset.status === "active" ? "suspended" : "active";
+      await fb.updateDoc(fb.doc(fb.db, "users", b.dataset.user), { account_status: next });
+      message(`Account marked ${next}.`, true); await load();
+    }
+    else if (a === "mark-paid") {
+      const utr = document.getElementById(`utr-${b.dataset.id}`)?.value?.trim() || "";
+      if (utr.length < 4) { message("Enter a valid UTR reference."); return; }
+      await fb.updateDoc(fb.doc(fb.db, "redemptions", b.dataset.id), {
+        status: "completed", fulfillment_reference: utr, completed_at: new Date().toISOString()
+      });
+      message("Marked Paid!", true); await load();
+    }
+    else if (a === "reject-redemption") {
+      const reason = prompt("Reason for rejection:");
+      if (!reason) return;
+      const refund = Number(b.dataset.coins || 0);
+      const uid = b.dataset.uid;
+      await fb.updateDoc(fb.doc(fb.db, "redemptions", b.dataset.id), {
+        status: "rejected", admin_note: reason, refunded_at: new Date().toISOString()
+      });
+      if (refund > 0 && uid) {
+        await fb.updateDoc(fb.doc(fb.db, "users", uid), { coins: fb.increment(refund) });
+        await fb.addDoc(fb.collection(fb.db, "users", uid, "transactions"), {
+          title: `Withdrawal Refunded (${reason})`, amount: refund, status: "completed", created_at: new Date().toISOString()
+        });
+      }
+      message("Rejected & coins refunded!", true); await load();
+    }
+    else if (a === "promo-toggle") {
+      await fb.updateDoc(fb.doc(fb.db, "promo_codes", b.dataset.id), { active: b.dataset.active === "true" });
+      message("Promo updated.", true); await load();
+    }
+    else if (a === "promo-delete") {
+      await fb.updateDoc(fb.doc(fb.db, "promo_codes", b.dataset.id), { active: false });
+      message("Promo deactivated.", true); await load();
+    }
+  } catch (err) {
+    message(err.message || "Action failed.");
   }
-  const copy=r.upi_id?'<button class="btn btn-sm btn-line" data-admin="copy-upi" data-upi="'+esc(r.upi_id)+'">Copy UPI ID</button>':'';
-  return '<article class="redemption-admin-card"><div class="redemption-admin-top"><div><b>'+esc(r.username||"Leaf user")+'</b><small>'+esc(String(r.user_id).slice(0,14))+'… · '+date(r.created_at)+'</small></div><span class="tag '+(r.status==="rejected"?"rejected":r.status==="completed"?"approved":"pending")+'">'+status.replaceAll("_"," ")+'</span></div><div class="redemption-admin-value"><div><small>'+(gift?"Google Play Gift Card":"UPI payout")+'</small><strong>₹'+num(r.gift_value_inr)+'</strong></div><div><small>Coins held</small><strong>'+num(r.coin_cost)+'</strong></div></div><div class="redemption-admin-meta"><small>Request ID: '+id+'</small>'+(r.upi_id?'<small>UPI ID: <b>'+esc(r.upi_id)+'</b> '+copy+'</small>':'')+(r.fulfillment_reference?'<small>Payment UTR / code reference: '+esc(r.fulfillment_reference)+'</small>':'')+(r.admin_note?'<small>Admin note: '+esc(r.admin_note)+'</small>':'')+(r.refunded_at?'<small class="refund-label">Coins refunded · '+date(r.refunded_at)+'</small>':'')+'</div>'+(r.gift_card_code?'<div class="issued-code"><small>Code sent</small><b>'+esc(r.gift_card_code)+'</b></div>':'')+(action?'<div class="redemption-admin-actions">'+action+'</div>':'')+'</article>';
- }).join("");
- return '<div class="screen-title"><h1>Withdrawal requests</h1><p>Review requests, send Google Play codes, record real UPI payment references, or reject with an auditable reason.</p></div><div class="tabs redemption-filter-tabs">'+filters.map(f=>'<button data-admin="redemption-filter" data-filter="'+f+'" class="'+(selected===f?"active":"")+'">'+f.replaceAll("_"," ")+'</button>').join("")+'</div><div class="redemption-admin-list">'+(rows||'<div class="panel"><div class="empty">No '+selected.replaceAll("_"," ")+' requests.</div></div>')+'</div>';
-}
-function offerwallSettings(){return ""; /* Hidden until a verified provider replaces CPAlead. */
- const c=state.data.settings.find(x=>x.setting_key==="offerwall_config")?.setting_value||{};
- const endpoint=location.origin+"/api/postback/offerwall";
- return `<section class="panel offerwall-admin-card"><div class="screen-title"><h2>Offerwall Partners (CPALead / BitLabs / AdGate)</h2><p>Configure partner redirects and secure server-to-server reward callbacks.</p></div><div class="field"><label>Live S2S Postback URL</label><div style="display:flex;gap:8px;align-items:center"><input id="offerwall-postback-url" readonly value="${esc(endpoint)}"><button type="button" class="btn btn-sm" data-admin="copy-postback">Copy URL</button></div></div><form id="cpalead-url-form"><div class="field"><label>CPALead Offerwall URL</label><input name="url" type="url" inputmode="url" maxlength="1200" value="${esc(state.data.settings.find(x=>x.setting_key==="offerwall_url")?.setting_value||"")}" placeholder="https://... (your CPALead offerwall URL)" required></div><button class="btn">Save CPALead Offerwall URL</button></form><form id="offerwall-config-form"><div class="field"><label>Shared webhook secret (minimum 20 characters)</label><input name="secret" type="password" autocomplete="new-password" minlength="20" maxlength="240" value="${esc(c.secret||"")}" placeholder="Paste the same secret into each partner dashboard" required></div><div class="field"><label>Coins per 1.00 payout unit</label><input name="coins_per_unit" type="number" min="1" max="1000000" value="${num(c.coins_per_unit||1000)}" required><small>Example: 1000 means a payout of 0.50 credits 500 coins. Payout/reward must be sent in the partner's configured payout units.</small></div><!-- CPALead URL is configured in the dedicated field above. --><div class="field"><label>BitLabs iframe / redirect URL</label><input name="bitlabs_url" type="text" inputmode="url" maxlength="1200" value="${esc(c.bitlabs_url||"")}" placeholder="https://... (use {user_id} where required)"></div><div class="field"><label>AdGate iframe / redirect URL</label><input name="adgate_url" type="text" inputmode="url" maxlength="1200" value="${esc(c.adgate_url||"")}" placeholder="https://... (use {user_id} where required)"></div><p class="notice">Use the literal {user_id} token in the provider URL. If omitted, Leaf Earn appends user_id={user_id}. The user ID is substituted automatically when a member opens a partner. Configure the partner to send provider, user_id, reward or payout, transaction_id, offer_name and secret to the postback URL.</p><button class="btn">Save Offerwall Settings</button></form></section>`;
-}
-function unityAdsSettings(){const c=state.data.settings.find(x=>x.setting_key==="unity_ads_config")?.setting_value||{};return '<section class="panel" style="margin:14px 0"><div class="screen-title"><h2>Unity Ads Configuration</h2><p>Android rewarded-video SDK settings. The native APK wrapper must initialize Unity Ads using these values and expose the JavaScript bridge.</p></div><form id="unity-ads-form"><div class="field"><label>Unity Game ID (Android)</label><input name="game_id" value="'+esc(c.game_id||"800437007")+'" maxlength="40" required></div><div class="field"><label>Rewarded Placement ID</label><input name="placement_id" value="'+esc(c.placement_id||"BP_Rewarded_Android")+'" maxlength="100" required></div><div class="field"><label>Organization Core ID</label><input name="organization_core_id" value="'+esc(c.organization_core_id||"13470001439646")+'" maxlength="40" required></div><label style="display:flex;align-items:center;gap:9px;margin:12px 0"><span class="tag">Production</span> Production Reward Mode</label><small>All rewarded claims require a successful native Android Unity Ads completion callback. Browser preview rewards are disabled.</small><button class="btn" style="margin-top:14px">Save Unity Ads Settings</button></form></section>'}function tasks(){const t=state.data.tasks.map(x=>'<tr><td><b>'+esc(x.title)+'</b><small style="display:block;color:var(--muted)">'+esc(x.category)+'</small></td><td>'+num(x.reward_coins)+'</td><td>'+x.estimated_minutes+' min</td><td><span class="tag '+(x.active?"":"neutral")+'">'+(x.active?"Active":"Inactive")+'</span></td><td><button class="btn btn-sm btn-line" data-admin="task-edit" data-id="'+x.id+'">Edit</button></td></tr>').join("");const s=state.data.submissions.map(x=>'<tr><td>'+esc(x.username||x.user_id.slice(0,10))+'</td><td>'+esc(x.title)+'</td><td>'+num(x.reward_coins)+'</td><td>'+esc(x.proof_text||"—")+'</td><td>'+date(x.submitted_at)+'</td><td>'+(x.status==="pending"?'<button class="btn btn-sm" data-admin="task-review" data-id="'+x.id+'" data-status="approved">Approve</button> <button class="btn btn-sm btn-danger" data-admin="task-review" data-id="'+x.id+'" data-status="rejected">Reject</button>':esc(x.status))+'</td></tr>').join("");return '<div class="screen-title"><h1>Task & offer management</h1><p>Create legitimate activities and manually verify completions before crediting coins.</p></div><div class="panel" style="margin-bottom:14px"><h3>Create a task</h3><form id="task-form"><div class="stats-grid"><div class="field"><label>Title</label><input name="title" required maxlength="100"></div><div class="field"><label>Category</label><select name="category"><option>App Offers</option><option>Surveys</option><option>Sponsored Tasks</option><option>Special Offers</option></select></div><div class="field"><label>Reward coins</label><input name="reward_coins" type="number" min="0" value="25"></div><div class="field"><label>Estimated minutes</label><input name="estimated_minutes" type="number" min="1" value="5"></div></div><div class="field"><label>Description</label><textarea name="description" required rows="2"></textarea></div><div class="field"><label>Requirements / verification notes</label><input name="requirements"></div><div class="field"><label>Partner URL (https only)</label><input name="external_url" type="url" placeholder="https://"></div><label style="font-size:12px"><input type="checkbox" name="active" checked> Active</label><button class="btn" style="display:block;margin-top:12px">Create task</button></form></div><div class="section-head"><h2>Task catalogue</h2></div>'+table(["Task","Reward","Time","Status","Action"],t||'<tr><td colspan="5">No tasks.</td></tr>')+'<div class="section-head"><h2>Submission review queue</h2></div>'+table(["User","Task","Reward","Proof note","Submitted","Review"],s||'<tr><td colspan="6">No submissions waiting.</td></tr>')+unityAdsSettings()}
-function tasksV2(){
- const categories=["YouTube / Video Watch","Other Video Platform","App Offers","Website / Signup","Survey Wall"];
- const allTasks=state.data.tasks||[],archivedCount=allTasks.filter(x=>!!x.deleted_at).length;const t=allTasks.filter(x=>state.showArchivedTasks?!!x.deleted_at:!x.deleted_at).map(x=>{
-  const archived=!!x.deleted_at;
-  return '<tr><td>'+(x.image_url?'<img src="'+esc(x.image_url)+'" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:7px;vertical-align:middle;margin-right:7px">':'')+'<b>'+esc(x.title)+'</b><small style="display:block;color:var(--muted)">'+esc(x.category)+'</small></td><td>'+num(x.reward_coins)+'</td><td>'+num(x.video_duration_seconds||Number(x.estimated_minutes||0)*60)+' sec</td><td><span class="tag '+(x.active&&!archived?'':'neutral')+'">'+(archived?'Archived':x.active?'Active':'Inactive')+'</span></td><td><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-line" data-admin="task-edit" data-id="'+x.id+'">Edit</button>'+(!archived?'<button class="btn btn-sm btn-line" data-admin="task-toggle" data-id="'+x.id+'">'+(x.active?'Deactivate':'Activate')+'</button><button class="btn btn-sm btn-danger" data-admin="task-delete" data-id="'+x.id+'">Delete</button>':'')+'</div></td></tr>';
- }).join("");
- const s=(state.data.submissions||[]).map(x=>'<tr><td>'+esc(x.username||String(x.user_id||"").slice(0,10))+'</td><td>'+esc(x.title)+'</td><td>'+num(x.reward_coins)+'</td><td>'+esc(x.proof_text||"—")+'</td><td>'+date(x.submitted_at)+'</td><td>'+(x.status==="pending"?'<button class="btn btn-sm" data-admin="task-review" data-id="'+x.id+'" data-status="approved">Approve</button> <button class="btn btn-sm btn-danger" data-admin="task-review" data-id="'+x.id+'" data-status="rejected">Reject</button>':esc(x.status))+'</td></tr>').join("");
- return '<div class="screen-title"><h1>Task &amp; offer management</h1><p>Create and maintain the active task catalogue. Task edits never rewrite historical submissions.</p></div><section class="panel" style="margin-bottom:14px"><h3 id="task-form-heading">Create a task</h3><form id="task-form"><input type="hidden" name="id" value=""><div class="stats-grid"><div class="field"><label>Title</label><input name="title" required maxlength="100"></div><div class="field"><label>Category</label><select name="category">'+categories.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join("")+'</select></div><div class="field"><label>Reward coins</label><input name="reward_coins" type="number" min="0" max="100000" value="25"></div><div class="field"><label>Required watch duration (seconds)</label><input name="video_duration_seconds" type="number" min="0" max="86400" value="0"></div></div><div class="field"><label>Upload task image</label><input name="task_image_file" id="task-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><small>JPG, PNG, WebP or GIF · max 4 MB. Uploaded image is stored securely.</small><input type="hidden" name="image_storage_key" value=""><div id="task-image-preview" style="margin-top:9px"></div></div><div class="field"><label>Thumbnail URL (optional fallback)</label><input name="thumbnail_url" type="url" placeholder="https://..."></div><div class="field"><label>Partner / Video URL</label><input name="external_url" type="url" placeholder="https://..."></div><div class="field"><label>Description / Instructions</label><textarea name="description" rows="2" required maxlength="500"></textarea></div><div class="field"><label>Requirements / verification notes</label><input name="requirements" maxlength="500"></div><label style="font-size:12px"><input type="checkbox" name="active" checked> Active</label><p class="notice" style="margin:10px 0">YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view. Other partner rewards still require genuine verification.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="task-save-button">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div></form></section><div class="section-head task-catalogue-head"><h2>Task catalogue</h2><button type="button" class="btn btn-sm btn-line" data-admin="tasks-archived-toggle">'+(state.showArchivedTasks?"Show Active Tasks":"Show Archived ("+num(archivedCount)+")")+'</button></div>'+table(["Task","Reward","Duration","Status","Actions"],t||'<tr><td colspan="5">No '+(state.showArchivedTasks?"archived":"active")+' tasks.</td></tr>')+'<div class="section-head"><h2>Submission review queue</h2></div>'+table(["User","Task","Reward","Proof note","Submitted","Review"],s||'<tr><td colspan="6">No submissions waiting.</td></tr>');
-}
-function packagesLegacy(){const rows=state.data.packages.map(p=>'<tr><td>'+num(p.coins_required)+'</td><td>₹'+num(p.value_inr)+'</td><td><span class="tag '+(p.active?"":"neutral")+'">'+(p.active?"Enabled":"Disabled")+'</span></td><td>'+(p.inventory_count===null?"Manual / on-demand":num(p.inventory_count))+'</td><td>'+num(p.per_user_limit)+'</td><td><button class="btn btn-sm btn-soft" data-admin="package-edit" data-id="'+p.id+'">Edit</button> <button class="btn btn-sm btn-line" data-admin="package-toggle" data-id="'+p.id+'">'+(p.active?"Deactivate":"Activate")+'</button></td></tr>').join("");return '<div class="screen-title"><h1>Gift-card packages</h1><p>Configure the exact coin costs, gift-card denominations, availability and request limits.</p></div>'+table(["Coins required","Gift card value","Status","Inventory","Per-user limit","Edit"],rows)}
-function packages(){
- const section=method=>{
-  const rows=state.data.packages.filter(p=>(p.payment_method||"google_play")===method).map(p=>'<tr><td>'+num(p.coins_required)+'</td><td>₹'+num(p.value_inr)+'</td><td><span class="tag '+(p.active?"":"neutral")+'">'+(p.active?"Enabled":"Disabled")+'</span></td><td>'+(p.inventory_count===null?"Manual / on-demand":num(p.inventory_count))+'</td><td>'+num(p.per_user_limit)+'</td><td>'+num(p.daily_limit||100)+'</td><td><button class="btn btn-sm btn-soft" data-admin="package-edit" data-id="'+p.id+'">Edit</button></td></tr>').join("");
-  return '<section class="panel payout-package-section"><h2>'+(method==="upi"?"UPI Payout Packages":"Google Play Gift Card Packages")+'</h2>'+table(["Coins required","₹ value","Status","Inventory","Per-user limit","Daily limit","Edit"],rows||'<tr><td colspan="7">No packages.</td></tr>')+'</section>';
- };
- return '<div class="screen-title"><h1>Payout Packages (Gift Cards &amp; UPI)</h1><p>Configure each payout method independently, including coin cost, INR value and request limits.</p></div>'+section("google_play")+section("upi")+'<section class="panel"><h2>Add payout package</h2><form id="package-form"><div class="stats-grid"><div class="field"><label>Payment method</label><select name="payment_method"><option value="google_play">Google Play Gift Card</option><option value="upi">UPI Payout</option></select></div><div class="field"><label>Coin cost</label><input name="coins_required" type="number" min="1" required></div><div class="field"><label>₹ INR amount</label><input name="value_inr" type="number" min="1" required></div><div class="field"><label>Per-user limit</label><input name="per_user_limit" type="number" min="1" value="2" required></div><div class="field"><label>Daily limit</label><input name="daily_limit" type="number" min="1" value="100" required></div><div class="field"><label>Inventory (Google Play only; blank = manual)</label><input name="inventory_count" type="number" min="0" placeholder="Blank = manual / on-demand"></div></div><label><input type="checkbox" name="active" checked> Enabled</label><button class="btn" style="display:block;margin-top:12px">Add package</button></form></section>';
-}
-function rewards(){const get=k=>state.data.settings.find(x=>x.setting_key===k)?.setting_value;const daily=get("checkin_rewards")||[];const spin=get("spin_rewards")||[];const scratch=get("scratch_rewards")||[];const ref=get("referral_reward")??100;const cfg=get("app_config")||{},mystery=get("mystery_box_settings")||{required_seeds:11,daily_limit:1,rewards:[{coins:10,weight:25},{coins:20,weight:35},{coins:30,weight:25},{coins:50,weight:15}]};return '<div class="screen-title"><h1>Reward configuration</h1><p>All earning values are applied by the server when an eligible claim is verified.</p></div><div class="panel"><form id="rewards-form"><div class="field"><label>7-day check-in coins (comma-separated)</label><input name="checkin_rewards" value="'+esc(daily.join(","))+'"></div><div class="field"><label>Spin reward segments (JSON: label, coins, weight)</label><textarea name="spin_rewards" rows="5">'+esc(JSON.stringify(spin,null,2))+'</textarea></div><div class="field"><label>Scratch reward segments (JSON: coins, weight)</label><textarea name="scratch_rewards" rows="5">'+esc(JSON.stringify(scratch,null,2))+'</textarea></div><div class="field"><label>Referral reward coins</label><input name="referral_reward" type="number" min="0" value="'+num(ref)+'"></div><h3>Daily Mystery Box Settings</h3><div class="stats-grid"><div class="field"><label>Required leaves</label><input name="mystery_required_seeds" type="number" min="1" max="11" value="'+num(mystery.required_seeds||11)+'"></div><div class="field"><label>Daily box limit</label><input name="mystery_daily_limit" type="number" min="1" max="10" value="'+num(mystery.daily_limit||1)+'"></div></div><div class="field"><label>Mystery rewards JSON (coins, weight)</label><textarea name="mystery_rewards" rows="4">'+esc(JSON.stringify(mystery.rewards||[],null,2))+'</textarea></div><div class="field"><label>Official Telegram channel URL</label><input name="telegram_channel_url" type="url" maxlength="300" value="'+esc(get("telegram_channel_url")||"https://t.me/LeafEarnOfficial")+'" placeholder="https://t.me/LeafEarnOfficial"></div><div class="field"><label>Support email</label><input name="support_email" type="email" maxlength="200" value="'+esc(cfg.support_email||"")+'" placeholder="help@example.com"></div><div class="stats-grid"><div class="field"><label>Free spin attempts / day</label><input name="spin_daily_limit" type="number" min="1" max="5" value="'+num(cfg.spin_daily_limit||5)+'"></div><div class="field"><label>Free scratch attempts / day</label><input name="scratch_daily_limit" type="number" min="1" max="5" value="'+num(cfg.scratch_daily_limit||5)+'"></div></div><label><input name="maintenance_mode" type="checkbox" '+(cfg.maintenance_mode?"checked":"")+'> Maintenance mode</label><button class="btn" style="display:block;margin-top:15px">Save reward settings</button></form></div><div class="notice" style="margin-top:13px">Spin and scratch weights are used for server-side prize selection and are not displayed to users.</div>'}
-function announcements(){return '<div class="screen-title"><h1>Announcements</h1><p>Send an in-app message to all active users.</p></div><div class="panel"><form id="announce-form"><div class="field"><label>Title</label><input name="title" required maxlength="100"></div><div class="field"><label>Message</label><textarea name="body" rows="4" required maxlength="500"></textarea></div><button class="btn">Publish announcement</button></form></div>'}
-function audit(){const rows=state.data.audit.map(x=>'<tr><td>'+date(x.created_at)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.target_type)+' / '+esc(x.target_id)+'</td><td>'+esc(x.admin_id)+'</td><td><code>'+esc(JSON.stringify(x.details).slice(0,220))+'</code></td></tr>').join("");return '<div class="screen-title"><h1>Audit log &amp; Admin Alerts</h1><p>Administrator actions and CPX/fraud monitoring alerts.</p></div><section class="panel audit-alerts-panel">'+cpxAlertsPanel()+'</section>'+table(["Date","Action","Target","Admin","Details"],rows||'<tr><td colspan="5">No admin actions recorded yet.</td></tr>')}
-function bugReports(){
- const rows=(state.data.bug_reports||[]).map(r=>'<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap"><div><span class="tag '+(r.status==="resolved"?"approved":"pending")+'">'+esc(r.status)+'</span><h3 style="margin:9px 0 4px">'+esc(r.subject)+'</h3><small style="color:var(--muted)">'+esc(r.email)+' · User '+esc(r.user_id)+' · '+date(r.created_at)+'</small></div>'+(r.status==="open"?'<button class="btn btn-sm" data-admin="bug-report-resolve" data-id="'+esc(r.id)+'">Mark Resolved</button>':'<small>Resolved '+date(r.resolved_at)+'</small>')+'<button class="btn btn-sm btn-line" data-admin="award-bug-hunter" data-user="'+esc(r.user_id)+'">Award Bug Hunter</button></div><p style="white-space:pre-wrap;margin-top:12px;line-height:1.6">'+esc(r.description)+'</p>'+((r.screenshot_urls||[]).length?'<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px">'+r.screenshot_urls.map((url,i)=>'<a href="'+esc(url)+'" target="_blank" rel="noopener"><img src="'+esc(url)+'" alt="User screenshot '+(i+1)+'" style="width:112px;height:112px;object-fit:cover;border-radius:10px;border:1px solid #dce5dc"></a>').join('')+'</div>':'')+'</article>').join("");
- return '<div class="screen-title"><h1>Bug Reports</h1><p>User-submitted problem reports. Review each issue and mark it resolved when handled.</p></div><div class="bug-report-list">'+(rows||'<div class="panel"><div class="empty">No problem reports have been submitted.</div></div>')+'</div>';
-}
-function messageReports(){
- const rows=(state.data.message_reports||[]).map(r=>'<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><span class="tag '+(r.status==="resolved"?"approved":r.status==="dismissed"?"neutral":"pending")+'">'+esc(r.status)+'</span><h3 style="margin:8px 0 4px">'+esc(r.reason.replaceAll("_"," "))+'</h3><small style="color:var(--muted)">Reported '+esc(r.reported_username)+' · '+esc(r.reported_email)+' · '+date(r.created_at)+'</small><small style="display:block;color:var(--muted)">By '+esc(r.reporter_username)+' · '+esc(r.reporter_email)+'</small><small style="display:block;color:var(--muted)">Report #'+esc(r.id)+' · Message '+(r.message_id?esc(r.message_id):'User report')+'</small></div></div>'+(r.message_excerpt?'<blockquote style="margin:12px 0;padding:12px;border-left:3px solid var(--border);background:#f7faf7">'+esc(r.message_excerpt)+'</blockquote>':'')+(r.details?'<p style="white-space:pre-wrap">'+esc(r.details)+'</p>':'')+(r.admin_note?'<div class="notice">Admin note: '+esc(r.admin_note)+'</div>':'')+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'+(r.status!=="reviewing"?'<button class="btn btn-sm btn-line" data-admin="message-report-status" data-id="'+esc(r.id)+'" data-status="reviewing">Under Review</button>':'')+(r.status!=="resolved"?'<button class="btn btn-sm" data-admin="message-report-status" data-id="'+esc(r.id)+'" data-status="resolved">Resolve</button>':'')+(r.status!=="dismissed"?'<button class="btn btn-sm btn-danger" data-admin="message-report-status" data-id="'+esc(r.id)+'" data-status="dismissed">Dismiss</button>':'')+'</div></article>').join("");
- return '<div class="screen-title"><h1>Chat Safety Reports</h1><p>Review user-submitted reports of spam, harassment, scams and other direct-message concerns.</p></div>'+(rows||'<div class="panel"><div class="empty">No chat safety reports yet.</div></div>');
-}
-function suggestions(){
- const rows=(state.data.suggestions||[]).map(s=>'<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><span class="tag '+(s.status==="implemented"?"approved":s.status==="declined"?"rejected":"pending")+'">'+esc(s.status.replaceAll("_"," "))+'</span><h3 style="margin:8px 0 4px">'+esc(s.title)+'</h3><small style="color:var(--muted)">'+esc(s.username)+' · '+esc(s.email)+' · '+date(s.created_at)+'</small><small style="display:block;color:var(--muted)">User ID: '+esc(s.user_id)+'</small></div></div><p style="white-space:pre-wrap;line-height:1.6;margin:12px 0">'+esc(s.description)+'</p>'+(s.admin_note?'<div class="notice">Admin note: '+esc(s.admin_note)+'</div>':'')+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'+["reviewed","planned","implemented","declined"].map(status=>'<button class="btn btn-sm '+(status==="declined"?"btn-danger":"btn-line")+'" data-admin="suggestion-status" data-id="'+s.id+'" data-status="'+status+'">'+status[0].toUpperCase()+status.slice(1)+'</button>').join("")+'<button class="btn btn-sm" data-admin="award-idea-innovator" data-user="'+esc(s.user_id)+'">Award Idea Innovator</button></div></article>').join("");
- return '<div class="screen-title"><h1>Suggestions</h1><p>Ideas and improvements submitted by Leaf Earn users.</p></div>'+(rows||'<div class="panel"><div class="empty">No suggestions submitted yet.</div></div>');
-}
-function deletionRequests(){
- const rows=(state.data.deletion_requests||[]).map(r=>'<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><span class="tag '+(r.status==="completed"?"approved":r.status==="rejected"?"rejected":"pending")+'">'+esc(r.status.replaceAll("_"," "))+'</span><h3 style="margin:8px 0 4px">'+esc(r.username||"Leaf user")+'</h3><small style="color:var(--muted)">'+esc(r.email)+' · '+date(r.created_at)+'</small><small style="display:block;color:var(--muted)">User ID: '+esc(r.user_id)+'</small></div></div><p style="margin:12px 0 4px"><b>Reason:</b> '+esc(r.reason)+'</p>'+(r.explanation?'<p style="white-space:pre-wrap;line-height:1.6"><b>Additional details:</b> '+esc(r.explanation)+'</p>':'')+(r.admin_note?'<div class="notice">Admin note: '+esc(r.admin_note)+'</div>':'')+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'+(r.status==="pending"?'<button class="btn btn-sm btn-line" data-admin="deletion-status" data-id="'+r.id+'" data-status="under_review">Under Review</button>':'')+(["pending","under_review"].includes(r.status)?'<button class="btn btn-sm" data-admin="deletion-status" data-id="'+r.id+'" data-status="approved">Approve</button><button class="btn btn-sm btn-danger" data-admin="deletion-status" data-id="'+r.id+'" data-status="rejected">Reject</button>':'')+(r.status==="approved"?'<button class="btn btn-sm" data-admin="deletion-open-console">Open Hatchable Users</button><button class="btn btn-sm btn-line" data-admin="deletion-status" data-id="'+r.id+'" data-status="completed">Mark Completed</button>':'')+'</div></article>').join("");
- return '<div class="screen-title"><h1>Deletion Requests</h1><p>Review the reason and identity details. Approving a request does not delete the sign-in identity automatically; complete permanent deletion in Hatchable Console → Users, then mark it completed here.</p></div>'+(rows||'<div class="panel"><div class="empty">No account deletion requests.</div></div>');
-}
-function promoCodes(){const rows=(state.data.promo_codes||[]).map(p=>'<tr><td><b>'+esc(p.code)+'</b></td><td>'+num(p.coin_reward)+'</td><td>'+num(p.actual_uses??p.current_uses)+' / '+num(p.max_uses)+'</td><td>'+(p.expires_at?date(p.expires_at):'No expiry')+'</td><td><span class="tag '+(p.is_active?'':'neutral')+'">'+(p.is_active?'Active':'Inactive')+'</span></td><td><button class="btn btn-sm btn-soft" data-admin="promo-toggle" data-id="'+p.id+'" data-active="'+(!p.is_active)+'">'+(p.is_active?'Deactivate':'Activate')+'</button> <button class="btn btn-sm btn-line" data-admin="promo-edit" data-id="'+p.id+'">Edit</button> <button class="btn btn-sm btn-danger" data-admin="promo-delete" data-id="'+p.id+'">Delete</button></td></tr>').join("");return '<div class="screen-title"><h1>Promo codes</h1><p>Create bonus codes and monitor their usage.</p></div><div class="panel"><form id="promo-form"><div class="stats-grid"><div class="field"><label>Code</label><input name="code" required maxlength="32" placeholder="LEAF100"></div><div class="field"><label>Coin reward</label><input name="coin_reward" type="number" min="1" required></div><div class="field"><label>Maximum uses</label><input name="max_uses" type="number" min="1" required></div><div class="field"><label>Expiry (optional)</label><input name="expires_at" type="datetime-local"></div></div><button class="btn">Create promo code</button></form></div>'+table(["Code","Reward","Uses","Expiry","Status","Action"],rows||'<tr><td colspan="6">No promo codes created.</td></tr>')}function referralTracking(){
- const all=state.data.referrals||[];
- const ready=all.filter(r=>Number(r.days_checked_in)>=3&&!r.reward_credited).length;
- const flagged=all.filter(r=>r.reward_credited).length;
- const ledgerMatched=all.filter(r=>r.ledger_credited).length;
- const transactionVerified=all.filter(r=>r.actually_credited).length;
- const rows=all.map(r=>{
-  const days=Math.min(3,Number(r.days_checked_in||0)),flaggedCredit=!!r.reward_credited,ledger=!!r.ledger_credited,transaction=!!r.actually_credited,isReady=days===3&&!flaggedCredit;
-  const progress='<b>'+days+'/3</b><div style="height:7px;background:#e8eee7;border-radius:9px;overflow:hidden;margin-top:6px"><span style="display:block;width:'+(days/3*100)+'%;height:100%;background:'+(days===3?'#16803d':'#91A98B')+'"></span></div>';
-  const status=transaction?'<span class="tag approved">Transaction verified</span>':ledger?'<span class="tag pending">Earning ledger matched</span>':flaggedCredit?'<span class="tag rejected">Credit flag · unverified</span>':isReady?'<span class="tag pending">Ready · 200 coins</span>':'<span class="tag neutral">In progress</span>';
-  const action=isReady?'<button class="btn btn-sm" data-admin="referral-credit" data-id="'+esc(r.id)+'" data-referrer="'+esc(r.referrer_username)+'">Credit 200 Coins</button>':transaction?'<b style="color:#16803d">Transaction recorded</b>':ledger?'<b style="color:#9a6700">Ledger only · wallet unverified</b>':flaggedCredit?'<b style="color:#b42318">Needs reconciliation</b>':'<span style="color:var(--muted)">Waiting for 3/3</span>';
-  return '<tr><td><b>'+esc(r.referred_username)+'</b><small style="display:block;color:var(--muted)">'+esc(r.referred_id)+'</small><small style="display:block;color:var(--muted)">'+esc(r.referred_email||'')+'</small></td><td><b>'+esc(r.referrer_username)+'</b><small style="display:block;color:var(--muted)">'+esc(r.referrer_id)+'</small><small style="display:block;color:var(--muted)">'+esc(r.referrer_email||'')+'</small></td><td>'+dateIST(r.signup_at)+'</td><td style="min-width:90px">'+progress+'</td><td>'+status+'</td><td>'+action+'</td></tr>';
- }).join("");
- return '<div class="screen-title"><h1>Referral Tracking</h1><p>Live progress from distinct daily check-ins recorded in Asia/Kolkata (IST). Referrer reward: 200 coins after 3/3.</p></div><div class="stats-grid"><div class="stat-card"><small>Total referrals</small><strong>'+num(all.length)+'</strong></div><div class="stat-card"><small>Ready for manual credit</small><strong>'+num(ready)+'</strong></div><div class="stat-card"><small>Flagged credited</small><strong>'+num(flagged)+'</strong></div><div class="stat-card"><small>Ledger matched</small><strong>'+num(ledgerMatched)+'</strong></div><div class="stat-card"><small>Transactions verified</small><strong>'+num(transactionVerified)+'</strong></div></div><div class="notice" style="margin:14px 0">Only an administrator can credit. The button appears at 3/3 and each referral can be credited only once. Signup bonus remains separate.</div>'+table(["Referred user","Referrer","Signup date (IST)","Daily check-ins","Reward status","Admin action"],rows||'<tr><td colspan="6">No referral signups found.</td></tr>')+'<p style="color:var(--muted);font-size:12px">Progress uses the stored distinct IST check-in counter. A credited flag is not proof of payment unless a matching earning or transaction record exists.</p>';
-}
-function featureSettings(){
- return '<div class="screen-title"><h1>Settings</h1><p>Control launch features globally. Changes apply from the server without an app update.</p></div>'+cpxSurveyPanel()+unityAdsSettings()+'<section class="panel"><h2>Wallet &amp; payouts</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>UPI Payouts</b><small style="display:block;color:var(--muted)">When off, the UPI tab, payout packages and UPI history cards are hidden; backend UPI requests are rejected.</small></span><input type="checkbox" data-admin-config="upi_payouts_enabled" '+(state.data.upi_payouts_enabled===true?'checked':'')+'></label></section><section class="panel"><h2>Home screen</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>App Tasks</b><small style="display:block;color:var(--muted)">When off, the App Tasks card is hidden from Ways to earn.</small></span><input type="checkbox" data-admin-config="app_tasks_enabled" '+(state.data.app_tasks_enabled===true?'checked':'')+'></label></section>';
-}
-function body(){switch(state.tab){case"overview":return overview();case"settings":return featureSettings();case"referrals":return referralTracking();case"users":return users();case"redemptions":return redemptions();case"bug-reports":return bugReports();case"message-reports":return messageReports();case"suggestions":return suggestions();case"deletion-requests":return deletionRequests();case"tasks":return tasksV2();case"packages":return packages();case"rewards":return rewards();case"announcements":return announcements();case"promo":return promoCodes();case"audit":return audit();default:return overview()}}
-function render(){
- const groups=[["Operations",[["overview","Overview"],["tasks","Tasks"],["redemptions","Redemptions"],["users","Users"]]],["Monetization & Growth",[["promo","Promo Codes"],["packages","Payout Packages"],["rewards","Rewards"],["referrals","Referral Tracking"],["announcements","Announcements"],["settings","Settings"]]],["Moderation & Logs",[["bug-reports","Bug Reports"],["message-reports","Chat Safety"],["suggestions","Suggestions"],["deletion-requests","Deletion Requests"],["audit","Audit Log"]]]];
- const flat=groups.flatMap(g=>g[1]);
- const counts={"redemptions":Number(state.data.stats?.pending_redemptions||0),"tasks":Number(state.data.stats?.pending_task_reviews||0),"bug-reports":(state.data.bug_reports||[]).filter(x=>x.status!=="resolved").length,"message-reports":(state.data.message_reports||[]).filter(x=>!["resolved","dismissed"].includes(x.status)).length,"suggestions":(state.data.suggestions||[]).filter(x=>["new","submitted","pending"].includes(x.status)).length,"deletion-requests":(state.data.deletion_requests||[]).filter(x=>["pending","under_review","approved"].includes(x.status)).length};
- const navButton=([id,label])=>'<button type="button" data-tab="'+id+'" class="'+(state.tab===id?"active":"")+'"><span>'+label+'</span>'+(counts[id]>0?'<b class="admin-nav-count admin-nav-alert"><i></i>'+num(counts[id])+'</b>':'')+'</button>';
- root.innerHTML='<div class="admin-shell"><header class="topbar admin-topbar"><button class="admin-menu-toggle" id="admin-menu" aria-label="Open admin navigation" aria-expanded="false">☰</button><div class="brand"><div class="brand-mark brand-mark-full"><img class="brand-full-logo" src="/assets/leaf-earn-brand.webp" alt="Leaf Earn logo" width="64" height="64"></div><div>Leaf Earn · Admin<small>CONTROL CENTRE</small></div></div><div class="top-actions"><a href="/" class="btn btn-soft btn-sm">Open User App ↗</a><button class="btn btn-line btn-sm" id="refresh">Refresh</button></div></header><nav class="admin-mobile-tabs" aria-label="Admin sections">'+flat.map(navButton).join("")+'</nav><div class="admin-layout"><aside class="admin-side"><div class="admin-side-brand">LEAF EARN <small>ADMIN WORKSPACE</small></div>'+groups.map(g=>'<section class="admin-nav-group"><div class="admin-nav-heading">'+g[0]+'</div>'+g[1].map(navButton).join("")+'</section>').join("")+'</aside><main class="admin-main">'+body()+'</main></div></div>';
- document.querySelectorAll(".data-table").forEach(t=>{const labels=Array.from(t.querySelectorAll("thead th")).map(th=>th.textContent.trim());t.querySelectorAll("tbody tr").forEach(tr=>Array.from(tr.children).forEach((td,i)=>{if(td.tagName==="TD"&&labels[i])td.setAttribute("data-label",labels[i])}))});
- const menu=document.getElementById("admin-menu");if(menu)menu.setAttribute("aria-expanded",String(!!document.querySelector(".admin-side.drawer-open")));
-}
-async function act(payload){if(state.busy)return;state.busy=true;try{const result=await request("/admin/action","POST",payload);state.codeFor="";await load(true);if(payload.action==="setting_update"&&payload.key==="cpx_research_logo_url"){const saved=state.data?.settings?.find(x=>x.setting_key==="cpx_research_logo_url")?.setting_value;if(!saved)throw new Error("CPX logo save could not be verified. Please try Save CPX Research Logo again.");message("CPX Research logo saved and verified. Refresh the Home screen to see it.",true)}else if(payload.action==="setting_update"&&payload.key==="offerwall_url")message("Offerwall URL saved!",true);else if(payload.action==="promo_save")message(payload.id?"Promo code updated!":"Promo code created!",true);else if(payload.action==="redemption_status"&&payload.status==="rejected")message("Rejected · "+num(result.coins_refunded||0)+" coins refunded.");else if(payload.action==="redemption_status"&&payload.status==="approved")message("UPI request approved.");else if(payload.action==="redemption_issue_code")message("Gift-card code sent to the user's wallet and notification.");else if(payload.action==="reset_all_test_data")message(result.message||"All test data wiped successfully",true);else if(payload.action==="user_remove")message(result.message||"Leaf Earn account permanently removed.",true);else if(payload.action==="referral_manual_credit")message(result.already_credited?"This referral was already credited.":"200 coins credited to the referrer.",true);else if(payload.action==="unity_ads_config_update")message("Unity Ads settings saved.",true);else message("Saved successfully.")}catch(e){message(e.message)}finally{state.busy=false}}
-root.addEventListener("change",async e=>{if(e.target?.id==="cpx-logo-file"){await uploadCpxLogo(e.target.files?.[0]);}});
-root.addEventListener("input",e=>{if(e.target?.id==="cpx-logo-url"){const url=String(e.target.value||"").trim(),preview=document.getElementById("cpx-logo-preview");if(preview)preview.innerHTML=url&&(/^https:\/\//i.test(url)||/^data:image\/(webp|png|jpeg);base64,/i.test(url))?'<img src="'+esc(url)+'" alt="CPX Research logo preview" style="width:100%;height:100%;object-fit:contain" onerror="this.parentNode.innerHTML=\'⚠️ Invalid image URL\'">':'<span style="font-size:34px">📊</span>'}});
-root.addEventListener("click",async e=>{const copyUser=e.target.closest("[data-copy-username]");if(copyUser){const handle=copyUser.dataset.copyUsername||"";try{await navigator.clipboard.writeText(handle);message("Copied "+handle,true)}catch{message("Could not copy username. Please select it manually.")}return}if(e.target.closest("#admin-menu")){const side=document.querySelector(".admin-side"),menu=document.getElementById("admin-menu");side?.classList.toggle("drawer-open");if(menu)menu.setAttribute("aria-expanded",String(!!side?.classList.contains("drawer-open")));return}const verifiedFilter=e.target.closest("[data-verified-filter]");if(verifiedFilter){state.verifiedOnly=!state.verifiedOnly;render();return}const tab=e.target.closest("[data-tab]");if(tab){state.tab=tab.dataset.tab;document.querySelector(".admin-side")?.classList.remove("drawer-open");render();return}const b=e.target.closest("[data-admin]");if(!b)return;const a=b.dataset.admin;
- if(a==="cpx-alert-resolve"){if(!confirm("Mark this CPX alert as reviewed? This does not credit or alter any wallet transaction."))return;await act({action:"admin_alert_resolve",id:Number(b.dataset.id)});return}
- if(a==="referral-credit"){const id=Number(b.dataset.id);if(!confirm("Confirm: credit exactly 200 Gold Leaf Coins to "+(b.dataset.referrer||"the referrer")+"? The referred user has completed 3/3 distinct IST check-ins. This is a one-time reward."))return;await act({action:"referral_manual_credit",referral_id:id});return}
- if(a==="history-close"){document.getElementById("user-history-overlay")?.remove();return}
- if(a==="gamification-backfill"){if(!confirm("Reconcile verified historical activity for all accounts into the separate XP ledger? Wallet coins and contest payouts will not be changed."))return;let offset=0,processed=0,hasMore=true;try{while(hasMore){const batch=await request("/admin/action","POST",{action:"gamification_backfill",offset,limit:2});processed+=Number(batch.processed||0);offset=Number(batch.next_offset||offset);hasMore=!!batch.has_more;if(hasMore)await new Promise(resolve=>setTimeout(resolve,10500));}await load(true);message("XP backfill complete · "+num(processed)+" accounts reconciled.",true)}catch(err){message(err.message||"XP backfill failed")}return}
- if(a==="award-bug-hunter"){if(!confirm("Award the Bug Hunter secret badge and 300 Leaf XP to this user? This is permanent and one-time."))return;await act({action:"gamification_secret_award",user_id:b.dataset.user,badge_id:"bug_hunter"});return}
- if(a==="award-idea-innovator"){if(!confirm("Award the Idea Innovator secret badge and 300 Leaf XP to this user? This is permanent and one-time."))return;await act({action:"gamification_secret_award",user_id:b.dataset.user,badge_id:"idea_innovator"});return}
- if(a==="message-report-status"){const status=b.dataset.status,note=prompt("Optional moderation note:")||"";if(!confirm("Update chat report #"+b.dataset.id+" to "+status+"?"))return;await act({action:"message_report_status_update",id:Number(b.dataset.id),status,admin_note:note});return}
- if(a==="bug-report-resolve"){if(!confirm("Mark this report as resolved?"))return;await act({action:"bug_report_resolve",id:Number(b.dataset.id)});return}
- if(a==="suggestion-status"){const status=b.dataset.status,note=prompt("Optional admin note for this suggestion:")||"";if(!confirm("Update suggestion status to "+status+"?"))return;await act({action:"suggestion_status_update",id:Number(b.dataset.id),status,admin_note:note});return}
- if(a==="deletion-status"){const status=b.dataset.status;if(status==="approved"&&!confirm("Approve this deletion request? You must still permanently delete the account in Hatchable Console → Users before marking it completed."))return;if(status==="rejected"&&!confirm("Reject this account deletion request?"))return;const note=prompt("Optional admin note:")||"";await act({action:"deletion_request_status_update",id:Number(b.dataset.id),status,admin_note:note});return}
- if(a==="deletion-open-console"){window.open("https://hatchable.com/console/projects/leaf-earn","_blank","noopener");return}
- if(a==="view-history"){await showUserHistory(b.dataset.user);return}
- if(a==="all-user-history"){await showAllUserHistory();return}
- if(a==="export-all-history"){exportAllUserHistory();return}
- if(a==="copy-cpx-postback"){try{await navigator.clipboard.writeText(document.getElementById("cpx-postback-url")?.value||"");message("CPX Postback URL copied.",true)}catch(e){message("Could not copy URL; select and copy it manually.")}return}
- if(a==="copy-postback"){try{await navigator.clipboard.writeText(document.getElementById("offerwall-postback-url")?.value||location.origin+"/api/postback/offerwall");message("S2S Postback URL copied.")}catch(e){message("Could not copy URL; select and copy it manually.")}return}
- if(a==="reset-open"){const modal=document.getElementById("reset-modal");if(modal){modal.hidden=false;document.getElementById("reset-confirmation")?.focus()}return}
- if(a==="reset-cancel"){const modal=document.getElementById("reset-modal");if(modal)modal.hidden=true;return}
- if(a==="promo-toggle"){await act({action:"promo_toggle",id:Number(b.dataset.id),is_active:b.dataset.active==="true"});return}
- if(a==="promo-edit"){const p=state.data.promo_codes.find(x=>Number(x.id)===Number(b.dataset.id));if(!p)return;const code=prompt("Promo code:",p.code);if(code===null)return;const reward=prompt("Coin reward:",p.coin_reward);if(reward===null)return;const max=prompt("Maximum uses:",p.max_uses);if(max===null)return;const expiry=prompt("Expiry ISO date/time (blank = no expiry):",p.expires_at?new Date(p.expires_at).toISOString().slice(0,16):"");if(expiry===null)return;await act({action:"promo_save",id:p.id,code,coin_reward:Number(reward),max_uses:Number(max),expires_at:expiry||null,is_active:p.is_active});return}
- if(a==="promo-delete"){if(confirm("Delete this unused promo code? Used codes can only be deactivated."))await act({action:"promo_delete",id:Number(b.dataset.id)});return}
- if(a==="redemption-filter"){state.redemptionFilter=b.dataset.filter;render();return}
- if(a==="copy-upi"){try{await navigator.clipboard.writeText(b.dataset.upi||"");message("UPI ID copied.")}catch(e){message("Could not copy UPI ID.")}return}
- if(a==="mark-paid"){const utr=document.getElementById("utr-"+b.dataset.id)?.value?.trim()||"";if(utr.length<4){message("Enter the actual UTR / reference number.");return}if(!confirm("Confirm that the UPI payment has actually been sent?"))return;await act({action:"redemption_mark_paid",id:b.dataset.id,utr});return}
- if(a==="contest-distribute"){if(state.data.contest?.previous_distributed){message("The last completed contest was already distributed.");return}if(!state.data.contest?.previous_participants){message("No participants joined the last completed contest.");return}if(!confirm("Distribute the last completed Sunday–Saturday contest prizes? This action is one-time and credits coin wallets."))return;await distributeContest();return}
- if(a==="creator-toggle"){const u=state.data.users.find(x=>String(x.user_id)===String(b.dataset.user));if(!u)return;const enabled=b.dataset.enabled==="true";if(!confirm((enabled?"Grant":"Revoke")+" Verified Creator for "+(u.username||u.email||"this user")+"? No coins or XP are awarded."))return;await act({action:"creator_badge_set",username:u.username||u.email,enabled});return}if(a==="adjust"){const amount=prompt("Enter a positive or negative coin adjustment:");if(amount===null)return;const reason=prompt("Mandatory reason (at least 5 characters):");if(!reason)return;await act({action:"coin_adjust",user_id:b.dataset.user,amount:Number(amount),reason});}
- if(a==="status"){const next=b.dataset.status==="active"?"suspended":"active";const reason=prompt("Reason for this account status change:")||"Administrator status change";if(confirm("Change this user to "+next+"?"))await act({action:"user_status",user_id:b.dataset.user,status:next,reason});}
- if(a==="ban"){const reason=prompt("Mandatory reason for banning this account:");if(!reason||reason.trim().length<5)return;if(confirm("Permanently ban this Leaf Earn account?"))await act({action:"user_status",user_id:b.dataset.user,status:"banned",reason});}
- if(a==="remove-user"){if(!confirm("Open Hatchable Console to permanently delete this account? Go to the project Users tab and delete the account there. The deletion hook will clean Leaf Earn data automatically."))return;window.open("https://hatchable.com/console/projects/leaf-earn","_blank","noopener");return;}
- if(a==="task-review"){if(confirm("Mark this task submission "+b.dataset.status+"?"))await act({action:"task_review",submission_id:Number(b.dataset.id),status:b.dataset.status});}
- if(a==="accept-redemption"){state.codeFor=b.dataset.id;render();return}
- if(a==="cancel-code"){state.codeFor="";render();return}
- if(a==="redemption-status"){
-  const status=b.dataset.status;
-  if(status==="rejected"){const reason=prompt("Reason for rejection (e.g. Invalid UPI ID, Suspicious Activity):");if(!reason||reason.trim().length<4)return;if(!confirm("Reject this request and refund the held coins?"))return;await act({action:"redemption_status",id:b.dataset.id,status,reason:reason.trim()});return}
-  await act({action:"redemption_status",id:b.dataset.id,status,admin_note:"Moved to admin review"});
- }
- if(a==="package-toggle"){const p=state.data.packages.find(x=>Number(x.id)===Number(b.dataset.id));if(!p)return;await act({action:"package_update",id:p.id,payment_method:p.payment_method||"google_play",coins_required:Number(p.coins_required),value_inr:Number(p.value_inr),inventory_count:p.inventory_count===null?null:Number(p.inventory_count),per_user_limit:Number(p.per_user_limit||2),daily_limit:Number(p.daily_limit||100),active:!p.active});return}if(a==="package-edit"){const p=state.data.packages.find(x=>Number(x.id)===Number(b.dataset.id));if(!p)return;const coins=prompt("Required coins:",p.coins_required);if(coins===null)return;const value=prompt("INR amount:",p.value_inr);if(value===null)return;const stock=prompt("Inventory count (blank = manual/on-demand; 0 = unavailable):",p.inventory_count===null?"":p.inventory_count);if(stock===null)return;const limit=prompt("Per-user request limit:",p.per_user_limit);if(limit===null)return;const daily=prompt("Daily request limit:",p.daily_limit||100);if(daily===null)return;const active=confirm("Enable this package?");await act({action:"package_update",id:p.id,payment_method:p.payment_method||"google_play",coins_required:Number(coins),value_inr:Number(value),inventory_count:stock===""?null:Number(stock),per_user_limit:Number(limit),daily_limit:Number(daily),active});}
- if(a==="task-edit"){const t=state.data.tasks.find(x=>Number(x.id)===Number(b.dataset.id));if(!t)return;const f=document.getElementById("task-form");if(!f)return;f.elements.id.value=t.id;f.elements.title.value=t.title||"";f.elements.category.value=t.category||"App Offers";f.elements.reward_coins.value=t.reward_coins||0;f.elements.video_duration_seconds.value=t.video_duration_seconds||0;f.elements.thumbnail_url.value=t.thumbnail_url||"";f.elements.image_storage_key.value=t.image_storage_key||"";document.getElementById("task-image-preview").innerHTML=t.image_url?'<img src="'+esc(t.image_url)+'" alt="Current task image" style="width:120px;height:90px;object-fit:cover;border-radius:12px;border:1px solid var(--border)">':"";f.elements.external_url.value=t.external_url||"";f.elements.description.value=t.description||"";f.elements.requirements.value=t.requirements||"";f.elements.active.checked=!!t.active;document.getElementById("task-form-heading").textContent="Edit task #"+t.id;document.getElementById("task-save-button").textContent="Update task";f.scrollIntoView({behavior:"smooth",block:"start"});return}
- if(a==="task-toggle"){const t=state.data.tasks.find(x=>Number(x.id)===Number(b.dataset.id));if(!t)return;await act({action:"task_save",id:t.id,title:t.title,description:t.description,category:t.category,reward_coins:t.reward_coins,video_duration_seconds:t.video_duration_seconds,thumbnail_url:t.thumbnail_url,image_storage_key:t.image_storage_key,estimated_minutes:t.estimated_minutes,requirements:t.requirements,external_url:t.external_url,active:!t.active});return}
- if(a==="tasks-archived-toggle"){state.showArchivedTasks=!state.showArchivedTasks;render();return}if(a==="task-delete"){if(!confirm("Hide this task from the active catalogue? It will be archived; existing submissions, rewards and transaction history will be preserved."))return;await act({action:"task_delete",id:Number(b.dataset.id)});return}
- if(a==="task-form-reset"){document.getElementById("task-form")?.reset();const f=document.getElementById("task-form");document.getElementById("task-image-preview").innerHTML="";if(f)f.elements.id.value="";document.getElementById("task-form-heading").textContent="Create a task";document.getElementById("task-save-button").textContent="Create task";return}
 });
-root.addEventListener("input",e=>{if(e.target?.name!=="external_url")return;try{const u=new URL(e.target.value);const parts=u.pathname.split("/").filter(Boolean);const id=u.hostname==="youtu.be"?parts[0]:u.searchParams.get("v")||((parts[0]==="shorts"||parts[0]==="embed")?parts[1]:"");if(id&&/^[A-Za-z0-9_-]{6,20}$/.test(id)){const f=document.getElementById("task-form");if(f?.elements.thumbnail_url&&!f.elements.thumbnail_url.value)f.elements.thumbnail_url.value="https://img.youtube.com/vi/"+id+"/hqdefault.jpg"}}catch{}});root.addEventListener("change",async e=>{if(e.target.id==="task-image-file"){await uploadTaskImage(e.target.files?.[0]);return}if(e.target.matches("[data-admin-config]")){const key=e.target.dataset.adminConfig,enabled=e.target.checked;await act({action:"launch_feature_flag_update",key,enabled});message((key==="upi_payouts_enabled"?"UPI Payouts":"App Tasks")+(enabled?" enabled.":" disabled."),true);return}if(e.target.matches('[data-admin="cpx-toggle"]')){await act({action:"cpx_surveys_toggle",enabled:e.target.checked});return}if(e.target.matches("[data-redemption]")){const status=e.target.value;if(!status)return;const id=e.target.dataset.redemption;let reference="";if(status==="completed"){reference=prompt("Enter the real authorized supplier / fulfilment reference:")||"";if(reference.length<4){message("A valid fulfilment reference is required.");e.target.value="";return}}const note=prompt("Optional admin note:")||"";if(status==="rejected"&&!confirm("Reject and refund the coins once?")){e.target.value="";return}await act({action:"redemption_status",id,status,fulfillment_reference:reference,admin_note:note})}});
-root.addEventListener("submit",async e=>{e.preventDefault();const f=e.target;
- if(f.id==="creator-badge-form"){const d=new FormData(f),username=String(d.get("username")||"").trim(),enabled=d.get("enabled")==="true";if(!confirm((enabled?"Grant":"Revoke")+" Verified Creator for "+username+"? This changes cosmetics only and awards no XP or coins."))return;await act({action:"creator_badge_set",username,enabled});f.reset();return;}
- if(f.id==="reset-form"){const confirmation=String(new FormData(f).get("confirmation")||"");if(confirmation!=="RESET"){message("Type RESET exactly to confirm.");return}if(!confirm("Final check: permanently clear all test activity and balances?"))return;await act({action:"reset_all_test_data",confirmation});return}
- if(f.matches(".issue-code-form")){const code=new FormData(f).get("gift_card_code");await act({action:"redemption_issue_code",id:f.dataset.request,gift_card_code:code});return}
- if(f.id==="package-form"){const d=new FormData(f);await act({action:"package_create",payment_method:d.get("payment_method"),coins_required:Number(d.get("coins_required")),value_inr:Number(d.get("value_inr")),per_user_limit:Number(d.get("per_user_limit")),daily_limit:Number(d.get("daily_limit")),inventory_count:d.get("inventory_count")===""?null:Number(d.get("inventory_count")),active:d.has("active")});return}
- if(f.id==="promo-form"){const d=new FormData(f);await act({action:"promo_save",code:d.get("code"),coin_reward:Number(d.get("coin_reward")),max_uses:Number(d.get("max_uses")),expires_at:d.get("expires_at")||null});return}
- if(f.id==="announce-form"){const d=new FormData(f);await act({action:"announcement",title:d.get("title"),body:d.get("body")});}
- if(f.id==="cpalead-url-form"){const d=new FormData(f);await act({action:"setting_update",key:"offerwall_url",value:String(d.get("url")||"").trim()});return}
- if(f.id==="offerwall-config-form"){const d=new FormData(f);await act({action:"offerwall_config_update",secret:d.get("secret"),coins_per_unit:Number(d.get("coins_per_unit")),cpalead_url:"",bitlabs_url:d.get("bitlabs_url"),adgate_url:d.get("adgate_url")});return}
- if(f.id==="cpx-logo-form"){const url=String(new FormData(f).get("image_url")||"").trim();if(url&&!/^https:\/\//i.test(url)&&!/^data:image\/(webp|png|jpeg);base64,/i.test(url)){message("Use a valid HTTPS image URL or upload a supported logo.");return}await act({action:"setting_update",key:"cpx_research_logo_url",value:url});return}
- if(f.id==="unity-ads-form"){const d=new FormData(f);await act({action:"unity_ads_config_update",game_id:d.get("game_id"),placement_id:d.get("placement_id"),organization_core_id:d.get("organization_core_id")});return}
- if(f.id==="task-form"){const d=new FormData(f);const payload={action:"task_save",id:d.get("id")?Number(d.get("id")):undefined,title:d.get("title"),category:d.get("category"),reward_coins:Number(d.get("reward_coins")),video_duration_seconds:Number(d.get("video_duration_seconds")||0),thumbnail_url:d.get("thumbnail_url"),image_storage_key:d.get("image_storage_key"),estimated_minutes:Math.max(1,Math.ceil(Number(d.get("video_duration_seconds")||0)/60)),description:d.get("description"),requirements:d.get("requirements"),external_url:d.get("external_url"),active:d.has("active")};await act(payload);}
- if(f.id==="rewards-form"){const d=new FormData(f);try{const daily=d.get("checkin_rewards").split(",").map(x=>Number(x.trim()));const spin=JSON.parse(d.get("spin_rewards"));const scratch=JSON.parse(d.get("scratch_rewards"));await act({action:"setting_update",key:"checkin_rewards",value:daily});await act({action:"setting_update",key:"spin_rewards",value:spin});await act({action:"setting_update",key:"scratch_rewards",value:scratch});await act({action:"setting_update",key:"referral_reward",value:Number(d.get("referral_reward"))});await act({action:"setting_update",key:"telegram_channel_url",value:String(d.get("telegram_channel_url")||"").trim()});const cfg=state.data.settings.find(x=>x.setting_key==="app_config")?.setting_value||{};await act({action:"setting_update",key:"app_config",value:{...cfg,spin_daily_limit:Number(d.get("spin_daily_limit")),scratch_daily_limit:Number(d.get("scratch_daily_limit")),maintenance_mode:d.has("maintenance_mode"),support_email:String(d.get("support_email")||"").slice(0,200)}});const mysteryRewards=JSON.parse(d.get("mystery_rewards"));await act({action:"setting_update",key:"mystery_box_settings",value:{required_seeds:Number(d.get("mystery_required_seeds")),daily_limit:Number(d.get("mystery_daily_limit")),rewards:mysteryRewards}});}catch(err){message("Could not save reward JSON: "+err.message)}}
+
+root.addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target;
+  const fb = await getFb();
+  try {
+    if (f.matches(".issue-code-form")) {
+      const code = String(new FormData(f).get("gift_card_code") || "").trim();
+      if (!code) return;
+      await fb.updateDoc(fb.doc(fb.db, "redemptions", f.dataset.request), {
+        status: "completed", gift_card_code: code, completed_at: new Date().toISOString()
+      });
+      message("Gift card code sent to user!", true); await load();
+    }
+    else if (f.id === "promo-form") {
+      const d = new FormData(f);
+      const code = String(d.get("code") || "").trim().toUpperCase();
+      const reward = Number(d.get("reward") || 25);
+      await fb.setDoc(fb.doc(fb.db, "promo_codes", code), { reward, active: true, created_at: new Date().toISOString() });
+      message(`Promo code ${code} created!`, true); await load();
+    }
+    else if (f.id === "announce-form") {
+      const d = new FormData(f);
+      await fb.addDoc(fb.collection(fb.db, "announcements"), {
+        title: d.get("title"), body: d.get("body"), created_at: new Date().toISOString()
+      });
+      f.reset(); message("Announcement published!", true);
+    }
+  } catch (err) {
+    message(err.message || "Submit failed.");
+  }
 });
-root.addEventListener("input",e=>{if(e.target.id==="user-search"){state.filter=e.target.value;const pos=e.target.selectionStart;render();const again=document.getElementById("user-search");again?.focus();again?.setSelectionRange(pos,pos)}});
-root.addEventListener("click",e=>{if(e.target.id==="refresh")load();});
-initGate();
+
+root.addEventListener("input", e => {
+  if (e.target.id === "user-search") {
+    state.filter = e.target.value;
+    const pos = e.target.selectionStart;
+    render();
+    const again = document.getElementById("user-search");
+    again?.focus(); again?.setSelectionRange(pos, pos);
+  }
+});
+
+async function init() {
+  try {
+    const fb = await getFb();
+    fb.onAuthStateChanged(fb.auth, async user => {
+      const email = String(user?.email || "").toLowerCase();
+      if (user && ALLOWED_ADMINS.includes(email)) {
+        state.user = user;
+        await load();
+      } else {
+        showGate();
+      }
+    });
+  } catch (e) {
+    showGate(e.message);
+  }
+}
+
+init();
 })();
