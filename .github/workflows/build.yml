@@ -29,19 +29,24 @@ jobs:
           npm install -D @capacitor/assets
           npx cap add android
           if [ -f google-services.json ]; then cp google-services.json android/app/google-services.json; fi
-          if [ -f assets/ic_launcher.png ]; then cp assets/ic_launcher.png assets/icon-only.png && npx capacitor-assets generate --android; fi
+          if [ -f assets/ic_launcher.png ]; then
+            cp assets/ic_launcher.png assets/icon-only.png
+            cp assets/ic_launcher.png assets/icon-foreground.png
+            cp assets/ic_launcher.png assets/icon-background.png
+            npx capacitor-assets generate --android
+          fi
           sed -i "s/ext {/ext {\n    rgcfaIncludeGoogle = true\n    androidxCredentialsVersion = '1.3.0'/" android/variables.gradle
           npx cap sync android
-
-      - name: Print Debug SHA-1 Fingerprint
-        run: |
-          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
 
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+
+      - name: Print APK SHA-1 Fingerprint
+        run: |
+          keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -E "SHA1:|SHA256:"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
