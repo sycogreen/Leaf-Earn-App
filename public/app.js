@@ -281,13 +281,6 @@ async function postAction(action,extra={}){
       await recordTx("Telegram Community Bonus",10);
       return {ok:true,reward:10};
     }
-    if(action==="achievement_claim"){
-      const ach=state.data.achievements.find(a=>a.key===extra.achievement_key);
-      if(!ach||ach.claimed||ach.progress<ach.goal)throw new Error("Not eligible yet.");
-      await fb.updateDoc(userRef,{[`ach_${ach.key}`]:true,coins:fb.increment(ach.reward),lifetime_earned:fb.increment(ach.reward)});
-      await recordTx("Achievement Milestone Bonus",ach.reward);
-      return {ok:true,reward:ach.reward};
-    }
     if(action==="bug_report_submit"){
       await fb.addDoc(fb.collection(fb.db,"bug_reports"),{uid,email:state.data.user.email,subject:extra.subject,description:extra.description,status:"open",created_at:new Date().toISOString()});
       return {ok:true};
@@ -304,7 +297,6 @@ async function postAction(action,extra={}){
   }finally{state.busy=false}
 }
 
-/* Android Hardware / Gesture Back Button & History Navigation Handler */
 let lastExitAttempt=0;
 function pushScreenHistory(view,tab){
   try{
@@ -344,7 +336,7 @@ document.addEventListener("backbutton",e=>{
   if(handleInAppBack()){e.preventDefault();e.stopPropagation()}
 },false);
 if(window.Capacitor?.Plugins?.App?.addListener){
-  window.Capacitor.Plugins.App.addListener("backButton",({canGoBack})=>{
+  window.Capacitor.Plugins.App.addListener("backButton",()=>{
     if(!handleInAppBack()){
       window.Capacitor.Plugins.App.exitApp();
     }
@@ -362,8 +354,8 @@ function navTo(view){
 }
 function setTab(tab){navTo(tab)}
 
-const icon=(name)=>({home:'<svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',wallet:'<svg viewBox="0 0 24 24"><path d="M4 6h15a2 2 0 0 1 2 2v11H4a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h13"/><path d="M16 12h5M17 12h.01"/></svg>',leaderboard:'<svg viewBox="0 0 24 24"><path d="M8 20h8M12 3v17M6 7h12l-1 6H7zM4 20h16"/></svg>',refer:'<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.3-3.5 2.2-5.5 5.5-5.5s5.2 2 5.5 5.5M16 7.5a2.7 2.7 0 1 1 0 5.4M17 15c2.3.3 3.5 2 3.7 5"/></svg>',profile:'<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3-6 8-6s8 2 8 6"/></svg>',notification:'<svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>',"message-circle":'<svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.8 7.3L3 20l1.2-4.4A8.5 8.5 0 1 1 21 11.5Z"/></svg>',scratch:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 16 4-5 3 3 3-5"/></svg>',trophy:'<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v2a4 4 0 0 0 4 4M17 6h3v2a4 4 0 0 1-4 4"/></svg>'})[name]||'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>';
-const featureIcon=(name)=>({spin:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v6m9 3h-6m-3 9v-6m-9-3h6"/><circle cx="12" cy="12" r="2"/></svg>',quiz:'<svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="m8 12 2.5 2.5L16 9"/></svg>',leaderboard:'<svg viewBox="0 0 24 24"><path d="M4 20h16M7 16V9h3v7m2 0V4h3v12m2 0v-5h3v5"/></svg>',refer:'<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.3-3.5 2.2-5.5 5.5-5.5s5.2 2 5.5 5.5M16 7.5a2.7 2.7 0 1 1 0 5.4M17 15c2.3.3 3.5 2 3.7 5"/></svg>',google_play:'<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#34A853" d="M4 3.8v24.4c0 .8.9 1.3 1.6.8L20 16 5.6 3c-.7-.6-1.6 0-1.6.8Z"/><path fill="#4285F4" d="m20 16 5.3-4.8L7 1.2 20 16Z"/><path fill="#FBBC04" d="m20 16 5.3 4.8L7 30.8 20 16Z"/><path fill="#EA4335" d="m25.3 11.2 4.1 2.4c1.1.7 1.1 2.3 0 3l-4.1 2.4L20 16l5.3-4.8Z"/></svg>',upi:'<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 9h18l-4-4m4 4-4 4" fill="none" stroke="#F28C28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M28 23H10l4 4m-4-4 4-4" fill="none" stroke="#138A52" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'})[name]||icon(name);
+const icon=(name)=>({home:'<svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',wallet:'<svg viewBox="0 0 24 24"><path d="M4 6h15a2 2 0 0 1 2 2v11H4a2 2 0 0 1-2-2V6a3 3 0 0 1 3-3h13"/><path d="M16 12h5M17 12h.01"/></svg>',leaderboard:'<svg viewBox="0 0 24 24"><path d="M8 20h8M12 3v17M6 7h12l-1 6H7zM4 20h16"/></svg>',refer:'<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.3-3.5 2.2-5.5 5.5-5.5s5.2 2 5.5 5.5M16 7.5a2.7 2.7 0 1 1 0 5.4M17 15c2.3.3 3.5 2 3.7 5"/></svg>',profile:'<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3-6 8-6s8 2 8 6"/></svg>',notification:'<svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>',"message-circle":'<svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-12.8 7.3L3 20l1.2-4.4A8.5 8.5 0 1 1 21 11.5Z"/></svg>',scratch:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 16 4-5 3 3 3-5"/></svg>'})[name]||'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>';
+const featureIcon=(name)=>({spin:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v6m9 3h-6m-3 9v-6m-9-3h6"/><circle cx="12" cy="12" r="2"/></svg>',google_play:'<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#34A853" d="M4 3.8v24.4c0 .8.9 1.3 1.6.8L20 16 5.6 3c-.7-.6-1.6 0-1.6.8Z"/><path fill="#4285F4" d="m20 16 5.3-4.8L7 1.2 20 16Z"/><path fill="#FBBC04" d="m20 16 5.3 4.8L7 30.8 20 16Z"/><path fill="#EA4335" d="m25.3 11.2 4.1 2.4c1.1.7 1.1 2.3 0 3l-4.1 2.4L20 16l5.3-4.8Z"/></svg>',upi:'<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 9h18l-4-4m4 4-4 4" fill="none" stroke="#F28C28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M28 23H10l4 4m-4-4 4-4" fill="none" stroke="#138A52" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>'})[name]||icon(name);
 const navItems=[["home","home","Home"],["wallet","wallet","Wallet"],["leaderboard","leaderboard","Leaderboard"],["refer","refer","Refer"],["profile","profile","Profile"]];
 const themeTokens={forest:{primary:"#15803D",dark:"#14532D",tint:"#F0FDF4",sage:"#86B99A",cream:"#F7FCF8",ink:"#173322"},classic_white_lime:{primary:"#397A35",dark:"#244B35",tint:"#E6EDE1",sage:"#91A98B",cream:"#F8F6ED",ink:"#17291E"},mint_dew:{primary:"#16866B",dark:"#105B4B",tint:"#DFF7ED",sage:"#69B99A",cream:"#F2FCF7",ink:"#124B3C"},sunset_gold:{primary:"#B7791F",dark:"#704718",tint:"#FFF0CF",sage:"#D8A84B",cream:"#FFFAF1",ink:"#633C12"},diamond_mint_cyan:{primary:"#087E9A",dark:"#17445C",tint:"#DDF7FC",sage:"#83CBD8",cream:"#F4FCFF",ink:"#17445C"},emerald_night:{primary:"#087346",dark:"#103E2B",tint:"#D5F0DF",sage:"#247B51",cream:"#F3FBF5",ink:"#103E2B"},ocean_sapphire:{primary:"#1463A5",dark:"#123A63",tint:"#E2F1FF",sage:"#77B7E8",cream:"#F5FAFF",ink:"#163B5C"},rose_quartz:{primary:"#B85D78",dark:"#71364D",tint:"#FCE8EF",sage:"#D99AAF",cream:"#FFF7FA",ink:"#552B3C"},violet_dusk:{primary:"#7040B8",dark:"#3B1F6E",tint:"#F1EAFE",sage:"#A78BFA",cream:"#FAF8FF",ink:"#2F2050"},crimson_flare:{primary:"#B8323E",dark:"#671D2A",tint:"#FDE8E9",sage:"#E17A82",cream:"#FFF7F6",ink:"#521F27"},graphite_aurora:{primary:"#475569",dark:"#1F2937",tint:"#E8EDF4",sage:"#94A3B8",cream:"#F8FAFC",ink:"#1F2937"}};
 function applyTheme(preferred){const equipped=state.profile?.profile?.equipped_theme_id||state.data?.user?.equipped_theme_id,key=preferred||equipped||"classic_white_lime",t=themeTokens[key]||themeTokens.classic_white_lime,s=document.documentElement.style;s.setProperty("--forest",t.primary);s.setProperty("--forest-dark",t.dark);s.setProperty("--tint",t.tint);s.setProperty("--sage",t.sage);s.setProperty("--sage-light",t.tint);s.setProperty("--cream",t.cream);s.setProperty("--ink",t.ink);s.setProperty("--border",t.sage+"66");s.setProperty("--theme-primary",t.primary);s.setProperty("--theme-dark",t.dark);s.setProperty("--theme-tint",t.tint);s.setProperty("--theme-accent",t.sage);s.setProperty("--theme-card",t.cream);s.setProperty("--theme-surface",t.cream);document.body.dataset.theme=key;}
@@ -375,10 +367,45 @@ const PROFILE_BANNER_IMAGES={obsidian_emerald:"https://i.ibb.co/bgS5yrbq/1795667
 function profileBannerLayer(id,lazy=false){const src=PROFILE_BANNER_IMAGES[String(id||"")];return src?'<img class="profile-banner-image" src="'+src+'" alt="" aria-hidden="true" loading="'+(lazy?"lazy":"eager")+'" decoding="async">':""}
 const CREATOR_BADGE_IMAGE_URL="https://i.ibb.co/Wp30YhZT/1795599530081.png";
 function creatorBadgeImage(extraClass=""){return '<img class="creator-badge-image '+extraClass+'" src="'+CREATOR_BADGE_IMAGE_URL+'" alt="Verified Creator">'}
-function badgeSprite(id,tier=0,locked=false){const key=String(id||"").replace(/^secret_/,"");if(key==="creator_badge")return '<span class="leaf-badge-wrap creator-badge-art '+(locked?"is-locked":"")+'">'+creatorBadgeImage()+(locked?'<i class="badge-lock">🔒</i>':'')+'</span>';const family=["streak_master","active_legend","spin_virtuoso","scratch_artist","brainiac","mystery_seeker","squad_builder","contest_conqueror","vault_wealth"].includes(key),n=Math.max(0,Math.min(3,Number(tier)||0)),roman={1:"I",2:"II",3:"III"};return '<span class="leaf-badge-wrap '+(family&&n?"tiered tier-"+n:"")+(locked?" is-locked":"")+'"><span class="leaf-badge-sprite badge-art-'+esc(key)+'"></span>'+(locked?'<i class="badge-lock">🔒</i>':family&&n?'<i class="badge-tier-pill">'+roman[n]+'</i>':"")+'</span>'}
+
+/* Inline vector badge & frame artwork so frames and badges always render cleanly */
+const BADGE_SVG_ART={
+  streak_master:'<svg viewBox="0 0 32 32"><path fill="#f97316" d="M17 3c1 4-2 6-2 9 2-1 4-3 5-5 3 3 5 7 5 11a9 9 0 1 1-18 0c0-4 2-7 5-10 0 2 1 3 2 4-1-4 0-7 3-10Z"/></svg>',
+  active_legend:'<svg viewBox="0 0 32 32"><path fill="#eab308" d="m16 3 3.9 8.2L29 12.5l-6.5 6.3L24 28l-8-4.3L8 28l1.5-9.2L3 12.5l9.1-1.3Z"/></svg>',
+  spin_virtuoso:'<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="none" stroke="#16a34a" stroke-width="3"/><circle cx="16" cy="16" r="4" fill="#eab308"/><path stroke="#16a34a" stroke-width="2.5" d="M16 4v8M16 20v8M4 16h8M20 16h8"/></svg>',
+  scratch_artist:'<svg viewBox="0 0 32 32"><rect x="5" y="7" width="22" height="18" rx="4" fill="#fbbf24" stroke="#b45309" stroke-width="2"/><path d="m10 20 4-5 3 3 5-7" fill="none" stroke="#78350f" stroke-width="2.5" stroke-linecap="round"/></svg>',
+  brainiac:'<svg viewBox="0 0 32 32"><path fill="#0284c7" d="M16 5c-6 0-10 4-10 9 0 3 1.5 5.5 4 7v5h12v-5c2.5-1.5 4-4 4-7 0-5-4-9-10-9Z"/><circle cx="13" cy="14" r="1.5" fill="#fff"/><circle cx="19" cy="14" r="1.5" fill="#fff"/></svg>',
+  mystery_seeker:'<svg viewBox="0 0 32 32"><rect x="5" y="12" width="22" height="15" rx="3" fill="#dc2626"/><rect x="4" y="8" width="24" height="5" rx="2" fill="#f59e0b"/><path fill="#fde047" d="M14 8h4v19h-4z"/></svg>',
+  squad_builder:'<svg viewBox="0 0 32 32"><circle cx="12" cy="12" r="4.5" fill="#15803d"/><circle cx="21" cy="13" r="3.5" fill="#22c55e"/><path fill="#15803d" d="M5 25c0-4 3.5-6.5 7-6.5s7 2.5 7 6.5Z"/></svg>',
+  contest_conqueror:'<svg viewBox="0 0 32 32"><path fill="#eab308" d="M9 5h14v7a7 7 0 0 1-14 0V5Zm5 13h4v6h5v3H9v-3h5v-6Z"/></svg>',
+  vault_wealth:'<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11" fill="#facc15" stroke="#ca8a04" stroke-width="2.5"/><circle cx="16" cy="16" r="6" fill="none" stroke="#fef08a" stroke-width="1.5"/></svg>'
+};
+
+function badgeSprite(id,tier=0,locked=false){
+  const key=String(id||"").replace(/^secret_/,"");
+  if(key==="creator_badge")return '<span class="leaf-badge-wrap creator-badge-art '+(locked?"is-locked":"")+'">'+creatorBadgeImage()+'</span>';
+  const n=Math.max(0,Math.min(3,Number(tier)||0)),roman={1:"I",2:"II",3:"III"};
+  const art=BADGE_SVG_ART[key]||'<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11" fill="#16a34a"/></svg>';
+  return '<span class="leaf-badge-wrap '+(n?"tiered tier-"+n:"")+(locked?" is-locked":"")+'"><span class="leaf-badge-icon-box" style="width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0">'+art+'</span>'+(locked?'<i class="badge-lock">🔒</i>':n?'<i class="badge-tier-pill">'+roman[n]+'</i>':"")+'</span>';
+}
 function secretBadgeSprite(id,open){return open?badgeSprite(id,0,false):'<span class="leaf-badge-wrap secret-hidden"><span class="secret-question">?</span><i class="badge-lock">🔒</i></span>'}
 function prettyBadgeName(id){const key=String(id||"").replace(/^secret_/,"");if(key==="creator_badge")return "Verified Creator";if(key==="diamond_guardian")return "Diamond Guardian";return key.replaceAll("_"," ").replace(/\b\w/g,x=>x.toUpperCase())}
-function AvatarWithFrame(p={},size=40){p=p||{};const n=Math.max(1,Number(size)||40),rawFrame=String(p.frame_class||p.current_tier||({bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"})[p.equipped_frame_id]||"bronze").replace(/[^a-z]/g,""),frame=rawFrame;return '<span class="avatar-with-frame social-mini-avatar xp-avatar-frame tier-frame-'+esc(frame)+' sprite-frame sprite-frame-'+esc(frame)+'" style="position:relative;width:'+n+'px;height:'+n+'px;min-width:'+n+'px;min-height:'+n+'px;max-width:'+n+'px;max-height:'+n+'px;flex:0 0 '+n+'px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;--avatar-icon-size:'+Math.round(n*.55)+'px"><span class="avatar-face">'+socialAvatar(p)+'</span></span>'}
+
+const FRAME_STYLES={
+  bronze:"border:3px solid #b45309;box-shadow:0 0 0 2px #fde68a,0 4px 10px rgba(180,83,9,.28)",
+  silver:"border:3px solid #94a3b8;box-shadow:0 0 0 2px #f1f5f9,0 4px 12px rgba(100,116,139,.35)",
+  gold:"border:3px solid #eab308;box-shadow:0 0 0 2px #fef08a,0 0 14px rgba(234,179,8,.45)",
+  diamond:"border:3px solid #06b6d4;box-shadow:0 0 0 2px #cffafe,0 0 16px rgba(6,182,212,.5)",
+  emerald:"border:3px solid #16a34a;box-shadow:0 0 0 2px #bbf7d0,0 0 16px rgba(22,163,74,.5)"
+};
+
+function AvatarWithFrame(p={},size=40){
+  p=p||{};
+  const n=Math.max(1,Number(size)||40);
+  const rawFrame=String(p.frame_class||p.current_tier||({bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"})[p.equipped_frame_id]||"bronze").replace(/[^a-z]/g,"");
+  const frame=FRAME_STYLES[rawFrame]?rawFrame:"bronze";
+  return '<span class="avatar-with-frame social-mini-avatar xp-avatar-frame tier-frame-'+esc(frame)+' sprite-frame sprite-frame-'+esc(frame)+'" style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:'+n+'px;height:'+n+'px;min-width:'+n+'px;min-height:'+n+'px;flex:0 0 '+n+'px;border-radius:50%;overflow:hidden;box-sizing:border-box;--avatar-icon-size:'+Math.round(n*.56)+'px;'+FRAME_STYLES[frame]+'"><span class="avatar-face" style="width:100%;height:100%;display:flex;align-items:center;justify-content:center">'+socialAvatar(p)+'</span></span>';
+}
 
 function header(){const d=state.data;const inner=!navItems.some(x=>x[0]===state.view);return `<header class="topbar"><div style="display:flex;align-items:center;gap:10px">${inner?'<button class="icon-btn" data-action="back" aria-label="Back">‹</button>':''}<button type="button" class="brand brand-home" data-action="brand-home" aria-label="Go to Leaf Earn Home"><img class="brand-full-logo" src="/assets/leaf-earn-brand.webp" alt="Leaf Earn" width="36" height="36"><span>Leaf Earn</span></button></div><div class="top-actions"><button class="coin-pill coin-pill-button" data-tab="wallet" type="button" title="Full balance: ${num(d.wallet.balance)} coins"><span class="coin-icon"><img src="/assets/leaf-coin.webp" alt=""></span><span class="coin-compact">${compactCoins(d.wallet.balance)}</span><small>COINS</small></button><button class="icon-btn inbox-top-btn" data-action="inbox-open" aria-label="Direct Messages · Coming Soon" title="Direct Messages · Coming Soon">${icon("message-circle")}</button><button class="icon-btn" data-action="notifications" aria-label="Notifications">${icon("notification")}${d.unread_notifications?'<i class="dot"></i>':''}</button></div></header>`}
 function bottom(){const profile=state.profile?.profile||{avatar_id:"leaf_striker"};return `<nav class="bottom-nav">${navItems.map(([id,ico,label])=>`<button class="nav-item ${state.tab===id?"active":""}" data-tab="${id}"><span>${id==="profile"?`<span class="nav-profile-avatar">${socialAvatar(profile)}</span>`:featureIcon(ico)}</span>${label}</button>`).join("")}</nav>`}
@@ -398,9 +425,8 @@ function renderHomeDiscovery(d){
   if(d.settings?.cpx_surveys_enabled!==false){
     surveyCards.push('<button type="button" class="home-discovery-card" data-action="open" data-screen="surveys"><span class="home-discovery-media" style="width:100%;aspect-ratio:1/1;height:auto;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff;border-radius:14px">'+(cpxLogo?'<img src="'+esc(cpxLogo)+'" alt="CPX Research" style="display:block;width:100%;height:100%;object-fit:contain;padding:8px">':'<span class="home-discovery-icon">📊</span>')+'</span><strong>CPX Research</strong><span class="home-discovery-meta"><small>Survey Wall</small><b>Earn coins</b></span></button>');
   }
-  surveyCards.push('<button type="button" class="home-discovery-card" data-action="open" data-screen="achievements"><span class="home-discovery-media"><span class="home-discovery-icon">🏆</span></span><strong>Achievements</strong><span class="home-discovery-meta"><small>Milestones</small><b>Bonus coins</b></span></button>');
   const taskSection=taskCards?'<section class="home-discovery-section"><div class="section-head"><div><h2>🔥 Top Tasks</h2></div><button class="quiet-link" data-action="task-filter" data-category="">View all</button></div><div class="home-discovery-track">'+taskCards+'</div></section>':"";
-  return taskSection+'<section class="home-discovery-section"><div class="section-head"><div><h2>📊 Top Surveys &amp; Milestones</h2></div></div><div class="home-discovery-track">'+surveyCards.join("")+'</div></section>';
+  return taskSection+'<section class="home-discovery-section"><div class="section-head"><div><h2>📊 Top Surveys</h2></div></div><div class="home-discovery-track">'+(surveyCards.join("")||'<div class="home-discovery-empty">Survey wall is available right now.</div>')+'</div></section>';
 }
 
 function renderHome(){
@@ -469,6 +495,13 @@ async function loadLeaderboard(){
   }catch(e){}
 }
 
+/* Open Spot circle styling for #1 Gold, #2 Silver, #3 Bronze without altering slot animations */
+const OPEN_CIRCLE_STYLE={
+  gold:"background:radial-gradient(circle at 30% 28%,#fef08a,#eab308 62%,#a16207 100%);color:#fff;border:2px solid #fef9c3;box-shadow:0 6px 16px rgba(234,179,8,.38)",
+  silver:"background:radial-gradient(circle at 30% 28%,#f8fafc,#cbd5e1 62%,#64748b 100%);color:#fff;border:2px solid #f1f5f9;box-shadow:0 6px 14px rgba(100,116,139,.3)",
+  bronze:"background:radial-gradient(circle at 30% 28%,#fed7aa,#c26d3a 62%,#7c2d12 100%);color:#fff;border:2px solid #ffedd5;box-shadow:0 6px 14px rgba(194,109,58,.3)"
+};
+
 function renderLeaderboard(){
   const l=state.leader;
   if(!l)return screenTitle("Weekly Leaderboard","Loading this week's contest…");
@@ -477,10 +510,10 @@ function renderLeaderboard(){
   const entries=l.entries||[],podiumEntries=[1,2,3].map(r=>entries.find(u=>u.rank===r)||null),listEntries=entries.filter(u=>u.rank>=4);
   const prizeValues={1:800,2:600,3:500};
   const podiumSlot=(u,rank)=>{
-    const medal=rank===1?"gold":rank===2?"silver":"bronze",reward=prizeValues[rank];
-    if(!u)return '<div class="podium-slot podium-'+medal+' podium-open"><div class="podium-person"><div class="podium-avatar podium-avatar-'+medal+'"><span class="podium-open-icon">＋</span></div><strong>Open Spot</strong><small>Waiting for a player</small><span class="podium-prize">🪙 '+reward+'</span></div><div class="podium-step"><b>#'+rank+'</b><span>Open Spot · '+reward+' coins</span></div></div>';
+    const medal=rank===1?"gold":rank===2?"silver":"bronze",reward=prizeValues[rank],circleSz=rank===1?66:54;
+    if(!u)return '<div class="podium-slot podium-'+medal+' podium-open"><div class="podium-person"><div class="podium-avatar podium-avatar-'+medal+'" style="width:'+circleSz+'px;height:'+circleSz+'px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;'+OPEN_CIRCLE_STYLE[medal]+'"><span class="podium-open-icon" style="font-size:24px;font-weight:800;line-height:1">＋</span></div><strong>Open Spot</strong><small>Waiting for a player</small><span class="podium-prize">🪙 '+reward+'</span></div><div class="podium-step"><b>#'+rank+'</b><span>Open Spot · '+reward+' coins</span></div></div>';
     const crown=rank===1?'<svg class="podium-crown-svg" viewBox="0 0 64 48" role="img" aria-label="Champion crown"><defs><linearGradient id="championGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff4b0"/><stop offset=".32" stop-color="#f8d56d"/><stop offset=".68" stop-color="#c78a20"/><stop offset="1" stop-color="#fff0a0"/></linearGradient><filter id="championGlow" x="-40%" y="-50%" width="180%" height="200%"><feGaussianBlur stdDeviation="2.4" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><path d="M8 13 19 23 31 5l13 18 12-10-5 26H13Z" fill="url(#championGold)" stroke="#fff0a6" stroke-width="1.6" stroke-linejoin="round" filter="url(#championGlow)"/><path d="M13 33h37l-2 7H15Z" fill="#b87918" stroke="#f9df8c" stroke-width="1.3"/><circle cx="8" cy="12" r="3.2" fill="#fff2a6"/><circle cx="31" cy="5" r="3.4" fill="#fff6c4"/><circle cx="56" cy="12" r="3.2" fill="#fff2a6"/><path d="m20 26 11-16 12 16" fill="none" stroke="#fff8d7" stroke-width="1.5" opacity=".85"/></svg>':'';
-    return '<div class="podium-slot podium-'+medal+'"><div class="podium-person"><div class="podium-crown">'+crown+'</div><button type="button" class="podium-avatar podium-avatar-'+medal+'">'+AvatarWithFrame(u,rank===1?66:54)+'</button><strong class="name-style-'+esc(u.name_style_id)+'">'+esc(u.display_name)+(u.is_me?' <i>You</i>':'')+'</strong><small>'+esc(u.profile_username)+'</small><b class="podium-coins"><img src="/assets/leaf-coin.webp" width="17" height="17">'+num(u.weekly_coins)+'</b><span class="podium-prize">'+(rank===1?"🏆 ":"")+num(reward)+'</span></div><div class="podium-step"><b>#'+rank+'</b><span>'+(rank===1?"CHAMPION":rank===2?"RUNNER-UP":"THIRD PLACE")+'</span></div></div>';
+    return '<div class="podium-slot podium-'+medal+'"><div class="podium-person"><div class="podium-crown">'+crown+'</div><button type="button" class="podium-avatar podium-avatar-'+medal+'">'+AvatarWithFrame(u,circleSz)+'</button><strong class="name-style-'+esc(u.name_style_id)+'">'+esc(u.display_name)+(u.is_me?' <i>You</i>':'')+'</strong><small>'+esc(u.profile_username)+'</small><b class="podium-coins"><img src="/assets/leaf-coin.webp" width="17" height="17">'+num(u.weekly_coins)+'</b><span class="podium-prize">'+(rank===1?"🏆 ":"")+num(reward)+'</span></div><div class="podium-step"><b>#'+rank+'</b><span>'+(rank===1?"CHAMPION":rank===2?"RUNNER-UP":"THIRD PLACE")+'</span></div></div>';
   };
   const renderRow=u=>{
     const tierTitles={bronze:"The New Leaf",silver:"Sprout Hustler",gold:"Golden Harvester",diamond:"DIAMOND KING",emerald:"The Legend"};
@@ -600,12 +633,6 @@ function renderTasks(category=""){
   return `${screenTitle(category||"Task marketplace","Explore available partner tasks.")}<div class="tabs">${cats.map(c=>`<button data-action="task-filter" data-category="${c==="All"?"":c}" class="${(category||"")===(c==="All"?"":c)?"active":""}">${c}</button>`).join("")}</div><div class="panel">${tasks.length?tasks.map(t=>`<div class="activity-row" style="align-items:flex-start"><div style="flex:1"><strong>${esc(t.title)}</strong><p style="margin:5px 0;color:var(--muted);font-size:11px">${esc(t.description||"")}</p><small>✦ ${num(t.reward_coins)} coins</small></div><button class="btn btn-sm" data-action="task-open" data-id="${esc(t.id)}">Open</button></div>`).join(""):'<div class="empty">No tasks available in this category right now.</div>'}</div>`;
 }
 
-function renderAchievements(){
-  const rows=state.data.achievements||[];
-  const card=a=>{const unlocked=Number(a.progress||0)>=Number(a.goal),pct=Math.min(100,Number(a.progress||0)/Number(a.goal||1)*100);const label=a.kind==="coins"?"Earn "+num(a.goal)+" lifetime coins":"Invite "+num(a.goal)+" qualified friends";return '<article class="panel achievement-card"><h3>'+label+'</h3><div class="attempt-track"><i style="width:'+pct+'%"></i></div><small>'+num(Math.min(a.progress,a.goal))+' / '+num(a.goal)+'</small><div class="achievement-reward">Bonus: <b>+'+num(a.reward)+' Coins</b></div>'+(a.claimed?'<span class="tag">Claimed ✓</span>':unlocked?'<button class="btn btn-sm" data-action="achievement-claim" data-key="'+esc(a.key)+'">Claim</button>':'<span class="tag pending">In progress</span>')+'</article>'};
-  return screenTitle("Achievements & Milestones","Claim bonus coins for reaching milestones.")+'<div class="achievement-grid">'+rows.map(card).join("")+'</div>';
-}
-
 function renderNotifications(){
   const ns=state.data.notifications||[];
   return `${screenTitle("Notifications","Stay up to date with your Leaf Earn activity.")}<section class="notification-list">${ns.length?ns.map(n=>`<div class="notification-card"><span class="notification-card-copy"><strong>${esc(n.title)}</strong><small class="notification-body">${esc(n.body)}</small><small class="notification-time">${time(n.created_at)}</small></span></div>`).join(""):'<div class="notification-empty">🔔<b>All caught up</b>You don’t have any notifications yet.</div>'}</section>`;
@@ -638,7 +665,7 @@ function modalHtml(){
   if(state.modal==="reward-cooldown"){
     const end=Number(m.cooldownEndTime||0),left=Math.max(0,Math.ceil((end-Date.now())/1000));
     const label=String(m.rewardLabel||"Coins"),isSeed=/leaf|seed/i.test(label);
-    return `<div class="modal-backdrop" style="display:flex;align-items:flex-end;justify-content:center;padding:16px"><section class="modal" style="width:min(100%,420px);text-align:center;border-radius:26px"><h2>✓ +${num(m.reward)} ${isSeed?"Leaf":"Gold Leaf Coins"}</h2><p style="margin:8px 0 16px">Your reward has been added to your account.</p><button class="btn" id="le-reward-continue" data-action="cooldown-continue" style="width:100%" ${left>0?"disabled":""}>${left>0?"Continue in "+left+"s...":"Collect & Continue"}</button></section></div>`;
+    return `<div class="modal-backdrop" style="position:fixed;inset:0;z-index:100000;display:flex;align-items:flex-end;justify-content:center;padding:0 12px 14px;background:rgba(0,0,0,.35)"><section class="modal" style="width:min(100%,420px);margin:0;text-align:center;border-radius:26px;padding:20px 20px 18px"><h2>✓ +${num(m.reward)} ${isSeed?"Leaf":"Gold Leaf Coins"}</h2><p style="margin:8px 0 14px">Your reward has been added to your account.</p><button class="btn" id="le-reward-continue" data-action="cooldown-continue" style="width:100%" ${left>0?"disabled":""}>${left>0?"Continue in "+left+"s...":"Collect & Continue"}</button></section></div>`;
   }
   if(state.modal==="mystery-win")return `<div class="modal-backdrop mystery-backdrop"><div class="modal mystery-win-card"><div class="mystery-chest">🎁</div><div class="eyebrow">DAILY MYSTERY BOX OPENED</div><h2>You grew your balance!</h2><div class="mystery-reward">+${num(m.reward)} <small>GOLD LEAF COINS</small></div><button class="btn" data-action="close-modal" style="width:100%">Awesome</button></div></div>`;
   if(state.modal==="redeem"){
@@ -660,11 +687,11 @@ function modalHtml(){
     const nameStyleTier={classic_forest:"bronze",silver_shimmer:"silver",royal_gold:"gold",diamond_king:"diamond",emerald_legend:"emerald"};
 
     const tile=(group,id,title,selected,owned,visual)=>'<label class="cosmetic-tile '+(selected?"selected ":"")+(owned?"":"locked")+'" data-owned="'+(owned?"1":"0")+'"><input type="radio" name="'+group+'" value="'+esc(id)+'" '+(selected?"checked ":"")+(owned?"":"disabled")+'><span class="cosmetic-visual">'+visual+(owned?"":'<i class="cosmetic-lock">🔒</i>')+'</span><b>'+esc(title)+'</b></label>';
-    return '<div class="modal-backdrop"><div class="modal xp-customise-modal"><div class="modal-head"><h3>Profile Customisation Hub</h3><button class="close-btn" data-action="close-modal">×</button></div><form id="profile-form">'+
+    return '<div class="modal-backdrop"><div class="modal xp-customise-modal" style="max-height:calc(100vh - 96px);overflow-y:auto;padding-bottom:84px"><div class="modal-head"><h3>Profile Customisation Hub</h3><button class="close-btn" data-action="close-modal">×</button></div><form id="profile-form">'+
     '<div class="field"><label>Display name · 3–20 characters</label><input name="display_name" maxlength="20" minlength="3" value="'+esc(p.display_name||"")+'" required></div>'+
     '<div class="field"><label>Bio · up to 80 characters</label><textarea name="bio" rows="2" maxlength="80">'+esc(p.bio||"")+'</textarea></div>'+
     '<section class="cosmetic-section"><div class="cosmetic-section-head"><b>Preset Avatars</b><small>Choose your profile identity</small></div><div class="cosmetic-avatar-grid">'+avatarIds.map(id=>tile("avatar_id",id,prettyBadgeName(id),id===(p.avatar_id||"leaf_striker"),true,avatarVisual(id))).join("")+'</div></section>'+
-    '<section class="cosmetic-section"><div class="cosmetic-section-head"><b>Tier Avatar Frames</b><small>Unlock with Profile Tiers</small></div><div class="cosmetic-frame-grid">'+frames.map(id=>tile("equipped_frame_id",id,frameLabel(id),id===(p.equipped_frame_id||"bronze_basic"),tierAllowed(frameTier[id]),'<span class="avatar-with-frame sprite-frame sprite-frame-'+frameTier[id]+' cosmetic-frame-avatar"><span class="avatar-face">'+avatarVisual(p.avatar_id)+'</span></span>')).join("")+'</div></section>'+
+    '<section class="cosmetic-section"><div class="cosmetic-section-head"><b>Tier Avatar Frames</b><small>Unlock with Profile Tiers</small></div><div class="cosmetic-frame-grid">'+frames.map(id=>tile("equipped_frame_id",id,frameLabel(id),id===(p.equipped_frame_id||"bronze_basic"),tierAllowed(frameTier[id]),AvatarWithFrame({avatar_id:p.avatar_id,frame_class:frameTier[id]},44))).join("")+'</div></section>'+
     '<section class="cosmetic-section"><div class="cosmetic-section-head"><b>Card &amp; App Themes</b><small>Unlock with higher Leaf XP Tiers</small></div><div class="cosmetic-theme-grid">'+themes.map(id=>tile("equipped_theme_id",id,themeLabel(id),id===(p.equipped_theme_id||"classic_white_lime"),tierAllowed(themeTier[id]),'<span class="theme-swatch theme-'+id+'"></span>')).join("")+'</div></section>'+
     '<section class="cosmetic-section"><div class="cosmetic-section-head"><b>Profile Banner / Background</b><small>Higher tiers unlock exclusive looks</small></div><div class="cosmetic-banner-grid">'+[["soft_mint_wave","Mint Breeze · Starter"],["cyber_emerald_matrix","Cyber Emerald · Silver"],["royal_gold_nebula","Royal Gold · Gold"],["diamond_aurora","Diamond Aurora · Diamond"],["obsidian_emerald","Obsidian Dragon · Emerald"],["royal_velvet","Royal Velvet · Gold"]].map(([id,title])=>tile("profile_banner_id",id,title,id===(p.profile_banner_id||"soft_mint_wave"),tierAllowed(bannerTier[id]),'<span class="banner-swatch banner-'+id+'">'+profileBannerLayer(id,true)+'</span>')).join("")+'</div></section>'+
     '<section class="cosmetic-section"><div class="cosmetic-section-head"><b>Premium Name Styles</b><small>One style per unlocked tier</small></div><div class="cosmetic-name-grid">'+[["classic_forest","Classic Forest"],["silver_shimmer","Silver Shimmer"],["royal_gold","Royal Gold"],["diamond_king","Diamond King"],["emerald_legend","Emerald Legend"]].map(([id,title])=>tile("name_style_id",id,title,id===(p.name_style_id||"classic_forest"),tierAllowed(nameStyleTier[id]),'<span class="name-style-'+id+'">Leaf</span>')).join("")+'</div></section>'+
@@ -677,7 +704,7 @@ function modalHtml(){
 
 function renderScreen(){
   switch(state.view){
-    case "home":return renderHome();case "wallet":return renderWallet();case "wallet-withdrawals":return renderWalletHistoryPage("withdrawals");case "wallet-coins":return renderWalletHistoryPage("coins");case "leaderboard":return renderLeaderboard();case "refer":return renderRefer();case "profile":return renderProfile();case "settings":return renderSettings();case "report":return renderBugReportScreen();case "suggest":return renderSuggestionScreen();case "notifications":return renderNotifications();case "checkin":return renderCheckin();case "spin":return renderSpin();case "scratch":return renderScratch();case "tasks":return renderTasks(state.taskCategory||"");case "surveys":return `<iframe class="leaf-cpx-survey-frame" src="https://offers.cpx-research.com/index.php?app_id=38109&ext_user_id=${encodeURIComponent(state.session?.uid||"")}" style="position:fixed;inset:0;width:100vw;height:100dvh;border:0;z-index:40;background:#fff"></iframe><button type="button" data-action="cpx-home" style="position:fixed;bottom:10px;left:10px;z-index:2147483647;padding:8px 14px;border:1px solid #E5E7EB;border-radius:12px;background:#fff;font-weight:700">← Home</button>`;case "quiz":return renderQuiz();case "achievements":return renderAchievements();case "privacy":case "terms":case "about":case "support":return renderLegal(state.view);default:return renderHome();
+    case "home":return renderHome();case "wallet":return renderWallet();case "wallet-withdrawals":return renderWalletHistoryPage("withdrawals");case "wallet-coins":return renderWalletHistoryPage("coins");case "leaderboard":return renderLeaderboard();case "refer":return renderRefer();case "profile":return renderProfile();case "settings":return renderSettings();case "report":return renderBugReportScreen();case "suggest":return renderSuggestionScreen();case "notifications":return renderNotifications();case "checkin":return renderCheckin();case "spin":return renderSpin();case "scratch":return renderScratch();case "tasks":return renderTasks(state.taskCategory||"");case "surveys":return `<iframe class="leaf-cpx-survey-frame" src="https://offers.cpx-research.com/index.php?app_id=38109&ext_user_id=${encodeURIComponent(state.session?.uid||"")}" style="position:fixed;inset:0;width:100vw;height:100dvh;border:0;z-index:40;background:#fff"></iframe><button type="button" data-action="cpx-home" style="position:fixed;bottom:10px;left:10px;z-index:2147483647;padding:8px 14px;border:1px solid #E5E7EB;border-radius:12px;background:#fff;font-weight:700">← Home</button>`;case "quiz":return renderQuiz();case "privacy":case "terms":case "about":case "support":return renderLegal(state.view);default:return renderHome();
   }
 }
 
@@ -742,7 +769,6 @@ function revealScratch(coinsWon){
   if(canvas){canvas.style.opacity="0";canvas.style.pointerEvents="none"}
 }
 
-/* Scratch Card Foil: Exact Hatchable gold gradient + diagonal white stripes + four-point sparkles */
 function initScratchCanvas(){
   const canvas=document.getElementById("scratch-canvas");if(!canvas||canvas.dataset.ready)return;
   const rect=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2);
@@ -801,7 +827,6 @@ root.addEventListener("click",async e=>{
   else if(a==="quiz-answer")runRewardAction("quiz_answer",{answer_index:Number(b.dataset.index)});
   else if(a==="seed-claim")showRewardAdGate("seed_claim");
   else if(a==="mystery-box"){try{const r=await postAction("mystery_box");await refresh();state.modal="mystery-win";state.modalData={reward:r.reward};render()}catch(err){toast(err.message)}}
-  else if(a==="achievement-claim"){try{const r=await postAction("achievement_claim",{achievement_key:b.dataset.key});toast("Achievement claimed · +"+num(r.reward)+" coins");await refresh()}catch(err){toast(err.message)}}
   else if(a==="promo-apply"){const code=document.getElementById("promo-code-input")?.value||"";try{const r=await postAction("promo_redeem",{code});toast("Promo applied · +"+r.reward+" coins");await refresh()}catch(err){toast(err.message)}}
   else if(a==="telegram-join"){window.open(state.data.settings.telegram_channel_url||"https://t.me/LeafEarnOfficial","_blank")}
   else if(a==="telegram-open"){window.open(state.data.settings.telegram_channel_url||"https://t.me/LeafEarnOfficial","_blank");setTimeout(()=>{state.telegramReady=true;render()},5000)}
