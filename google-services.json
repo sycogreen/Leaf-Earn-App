@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "117015815121",
+    "project_id": "leaf-earn-1",
+    "storage_bucket": "leaf-earn-1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:117015815121:android:ed2212b3bfa1e8bea2f6f0",
+        "android_client_info": {
+          "package_name": "com.leafearn.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "117015815121-fhsd4ieka0tn2ph4dgvs1584o9qoeh1c.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.leafearn.app",
+            "certificate_hash": "8a342794dca63ae5476b5b3e2b3a51efa9226f8e"
+          }
+        },
+        {
+          "client_id": "117015815121-2oc9qn3qb3o4r19qvi2ffr0pm1gq7503.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC4uzINiGwMQa4Lpv0xevXv1hKbajZaAhk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "117015815121-2oc9qn3qb3o4r19qvi2ffr0pm1gq7503.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
