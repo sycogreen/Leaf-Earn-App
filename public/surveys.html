@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F0FDF4">
+<title>Surveys · Leaf Earn</title>
+<link rel="stylesheet" href="/theme.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f6ed;color:#244b35;font-family:"DM Sans",system-ui,sans-serif}
+.survey-shell{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+/* Parent app owns survey navigation; no overlay control on the CPX wall. */
+#survey-status{margin:auto;padding:28px 22px;text-align:center;max-width:460px;line-height:1.6}
+#survey-frame{display:none;width:100%;height:100vh;height:100dvh;border:0;background:#fff;flex:1}
+#survey-status h1{font-size:21px;line-height:1.35}
+.dob-card{width:min(100%,390px);margin:0 auto;text-align:left;background:#fff;border:1px solid #e2eadd;border-radius:18px;padding:22px;box-shadow:0 10px 30px rgba(36,75,53,.07)}
+.dob-card h1{margin:0 0 8px;font-size:21px}.dob-card p{margin:0 0 18px;color:#68796b;font-size:13px}
+.dob-card label{display:block;font-size:13px;font-weight:750;margin:0 0 8px}
+.dob-card input,.dob-card select{width:100%;height:48px;border:1px solid #cbd8c8;border-radius:11px;padding:0 12px;font:inherit;color:#244b35;background:#fff}
+.dob-card button{width:100%;height:48px;margin-top:14px;border:0;border-radius:11px;background:#267346;color:#fff;font:inherit;font-weight:800}
+.dob-card button:disabled{opacity:.6}.dob-error{min-height:20px;margin-top:10px;color:#a33;font-size:12px}
+.dob-fallback{display:grid;grid-template-columns:1fr 1.2fr 1.4fr;gap:8px;margin-top:10px}
+@media(max-width:360px){.dob-card{padding:17px}.dob-fallback{grid-template-columns:1fr 1fr 1.2fr}}
+</style>
+</head>
+<body>
+<div class="survey-shell">
+<!-- Back navigation is handled by the parent Leaf Earn history state. -->
+<div id="survey-status" role="status"><h1>Checking survey eligibility…</h1><p>Please wait.</p></div>
+<iframe id="survey-frame" title="CPX Research Survey Wall" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-read; clipboard-write"></iframe>
+</div>
+<script>
+(async()=>{
+ const status=document.getElementById("survey-status"),frame=document.getElementById("survey-frame");
+ const restricted="Surveys are restricted to 18+ verified users";
+ function showRestricted(){status.style.display="block";frame.style.display="none";status.innerHTML="<h1>"+restricted+"</h1><p>CPX Research surveys are available only to users aged 18 or older.</p>"}
+ function showDobForm(){
+  status.style.display="block";frame.style.display="none";
+  status.innerHTML='<section class="dob-card"><h1>Verify Your Date of Birth</h1><p>Confirm you are 18+ to unlock CPX Research Surveys.</p><form id="dob-form"><label>Date of Birth</label><div class="dob-fallback"><select id="dob-day" aria-label="Day"><option value="">Day</option></select><select id="dob-month" aria-label="Month"><option value="">Month</option><option value="1">January</option><option value="2">February</option><option value="3">March</option><option value="4">April</option><option value="5">May</option><option value="6">June</option><option value="7">July</option><option value="8">August</option><option value="9">September</option><option value="10">October</option><option value="11">November</option><option value="12">December</option></select><select id="dob-year" aria-label="Year"><option value="">Year</option></select></div><button id="dob-save" type="submit">Save &amp; Unlock Surveys</button><div class="dob-error" id="dob-error" role="alert"></div></form></section>';
+  const day=document.getElementById("dob-day"),year=document.getElementById("dob-year");
+  for(let n=1;n<=31;n++)day.add(new Option(String(n),String(n)));
+  const thisYear=new Date().getFullYear();for(let n=thisYear;n>=thisYear-110;n--)year.add(new Option(String(n),String(n)));
+  const month=document.getElementById("dob-month");
+  document.getElementById("dob-form").addEventListener("submit",async event=>{
+   event.preventDefault();
+   let dob="";
+   if(day.value&&month.value&&year.value)dob=String(year.value).padStart(4,"0")+"-"+String(month.value).padStart(2,"0")+"-"+String(day.value).padStart(2,"0");
+   const error=document.getElementById("dob-error"),button=document.getElementById("dob-save");
+   if(!dob){error.textContent="Please select your complete date of birth.";return}
+   button.disabled=true;button.textContent="Saving…";error.textContent="";
+   try{
+    const saved=await fetch("/api/profile/dob",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({date_of_birth:dob})});
+    const result=await saved.json().catch(()=>({}));
+    if(saved.status===401){location.replace("/login?next="+encodeURIComponent("/surveys"));return}
+    if(saved.status===403&&result.error==="age_not_eligible"){showRestricted();return}
+    if(!saved.ok)throw new Error(result.error==="date_of_birth_already_set"?"A date of birth is already saved on this profile. Please contact support if it needs correction.":(result.error||"Could not save your date of birth."));
+    await loadSurveySession();
+   }catch(err){error.textContent=err.message||"Could not save your date of birth. Please try again.";button.disabled=false;button.textContent="Save & Unlock Surveys"}
+  });
+ }
+ async function loadSurveySession(){
+  const response=await fetch("/api/cpx/session",{credentials:"same-origin",cache:"no-store"});
+  const data=await response.json().catch(()=>({}));
+  if(response.status===401){location.replace("/login?next="+encodeURIComponent("/surveys"));return}
+  if(response.status===409&&data.error==="date_of_birth_required"){showDobForm();return}
+  if(response.status===403){showRestricted();return}
+  if(response.status===404){status.innerHTML="<h1>Surveys are coming soon</h1><p>CPX Research is not currently enabled.</p>";return}
+  const iframeUrl=data.iframeUrl||data.iframe_url;
+  if(!response.ok||data.enabled!==true||data.configured!==true||!iframeUrl){status.innerHTML="<h1>Surveys are temporarily unavailable</h1><p>"+String(data.error||"Please try again later.")+"</p>";return}
+  if(!iframeUrl.startsWith("https://offers.cpx-research.com/index.php?")){status.innerHTML="<h1>Survey session could not be verified</h1><p>Please try again later.</p>";return}
+  frame.src=iframeUrl;frame.style.display="block";status.style.display="none";
+ }
+ try{await loadSurveySession()}
+ catch(error){status.innerHTML="<h1>Could not load surveys</h1><p>Please check your connection and try again.</p>"}
+})();
+</script>
+</body>
+</html>

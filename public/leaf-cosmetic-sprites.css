@@ -1,0 +1,102 @@
+/* Leaf Earn custom 3D sprite atlas — project-hosted image sheets. */
+.avatar-with-frame.sprite-frame{
+ box-sizing:border-box!important;position:relative!important;display:grid!important;place-items:center!important;
+ border-radius:50%!important;overflow:hidden!important;isolation:isolate!important;aspect-ratio:1/1!important;
+}
+.avatar-with-frame.sprite-frame:after,.xp-preview-avatar.sprite-frame:after{
+ content:""!important;position:absolute!important;inset:0!important;width:100%!important;height:100%!important;border:0!important;border-radius:50%!important;
+ background-repeat:no-repeat!important;background-size:300% 300%!important;mix-blend-mode:normal!important;
+ box-shadow:none!important;pointer-events:none!important;z-index:1!important;
+}
+.sprite-frame-bronze:after{background-image:url("/assets/sheets/leaf-sheet-1.png")!important;background-position:0% 0%!important}
+.sprite-frame-silver:after{background-image:url("/assets/sheets/leaf-sheet-1.png")!important;background-position:50% 0%!important}
+.sprite-frame-gold:after{background-image:url("/assets/sheets/leaf-sheet-1.png")!important;background-position:100% 0%!important}
+.sprite-frame-diamond:after{background-image:url("/assets/sheets/leaf-sheet-1.png")!important;background-position:0% 50%!important}
+/* Legacy tier selector removed; Diamond uses .sprite-frame-diamond. */
+.sprite-frame-emerald:after{background-image:url("/assets/sheets/leaf-sheet-1.png")!important;background-position:100% 50%!important}
+.xp-preview-avatar.sprite-frame{width:54px!important;height:54px!important;min-width:54px!important;max-width:54px!important;min-height:54px!important;max-height:54px!important;border:0!important;border-radius:50%!important;overflow:hidden!important;position:relative!important;display:grid!important;place-items:center!important;font-size:29px!important;background:#f1f7ee!important}
+.xp-preview-avatar.sprite-frame:after{inset:0!important}
+.leaf-badge-wrap{position:relative;display:inline-grid;place-items:center;flex:0 0 auto;width:54px;height:54px;border-radius:50%;isolation:isolate}
+.leaf-badge-sprite{position:absolute;inset:0;display:block;background-repeat:no-repeat;background-size:300% 300%;mix-blend-mode:multiply}
+.badge-art-bug_hunter,.badge-art-comeback_leaf,.badge-art-idea_innovator,.badge-art-hidden_treasure{background-image:url("/assets/sheets/leaf-sheet-1.png")}
+.badge-art-bug_hunter{background-position:50% 50%}.badge-art-comeback_leaf{background-position:0% 100%}
+.badge-art-idea_innovator{background-position:50% 100%}.badge-art-hidden_treasure{background-position:100% 100%}
+.badge-art-perfect_week,.badge-art-profile_stylist,.badge-art-curious_explorer,.badge-art-all_rounder,.badge-art-emerald_legend,.badge-art-early_pioneer,.badge-art-first_sprout,.badge-art-vault_wealth,.badge-art-contest_conqueror{background-image:url("/assets/sheets/leaf-sheet-2.png")}
+.badge-art-perfect_week{background-position:0% 0%}.badge-art-profile_stylist{background-position:50% 0%}
+.badge-art-curious_explorer{background-position:100% 0%}.badge-art-all_rounder{background-position:0% 50%}
+.badge-art-emerald_legend{background-position:50% 50%}.badge-art-early_pioneer{background-position:100% 50%}
+.badge-art-first_sprout{background-position:0% 100%}.badge-art-vault_wealth{background-position:50% 100%}
+.badge-art-contest_conqueror{background-position:100% 100%}
+.badge-art-squad_builder,.badge-art-mystery_seeker,.badge-art-brainiac,.badge-art-scratch_artist,.badge-art-spin_virtuoso,.badge-art-active_legend,.badge-art-streak_master{background-image:url("/assets/sheets/leaf-sheet-3.png")}
+.badge-art-squad_builder{background-position:0% 0%}.badge-art-mystery_seeker{background-position:50% 0%}
+.badge-art-brainiac{background-position:100% 0%}.badge-art-scratch_artist{background-position:0% 50%}
+.badge-art-spin_virtuoso{background-position:50% 50%}.badge-art-active_legend{background-position:100% 50%}
+.badge-art-streak_master{background-position:50% 100%}
+.xp-badge-card .leaf-badge-wrap{width:54px;height:54px}
+.xp-secret-card{justify-items:center;text-align:center}
+.xp-secret-card .leaf-badge-wrap{width:42px;height:42px}
+.xp-featured-slot .leaf-badge-wrap{width:40px;height:40px}
+.public-badge-card .leaf-badge-wrap{width:58px;height:58px}
+.leaf-badge-wrap.tiered:before{content:"";position:absolute;inset:1px;border:2px solid #a97837;border-radius:50%;z-index:2;pointer-events:none;box-shadow:0 1px 5px #53381740}
+.leaf-badge-wrap.tier-1:before{border-color:#a97837;box-shadow:0 0 0 2px #e8c79b66}
+.leaf-badge-wrap.tier-2:before{border-color:#aab7c1;box-shadow:0 0 0 2px #e9eef2,0 2px 8px #64748b55}
+.leaf-badge-wrap.tier-3:before{border:3px solid #d6ad42;box-shadow:0 0 0 2px #d9f2a2,0 0 13px #8ecb4c99}
+.leaf-badge-wrap.tiered .badge-tier-pill{position:absolute;right:-2px;bottom:-1px;z-index:4;min-width:18px;height:16px;padding:0 4px;display:grid;place-items:center;border-radius:99px;background:#a97837;color:#fff;font-size:8px;font-style:normal;font-weight:950;border:1px solid #fff}
+.leaf-badge-wrap.tier-2 .badge-tier-pill{background:#718096}
+.leaf-badge-wrap.tier-3 .badge-tier-pill{background:linear-gradient(135deg,#b88b24,#21834b)}
+.leaf-badge-wrap.is-locked .leaf-badge-sprite{filter:grayscale(1);opacity:.34}
+.badge-lock{position:absolute;right:-1px;bottom:-1px;z-index:5;width:19px;height:19px;display:grid;place-items:center;border-radius:50%;background:#59665d;color:white;border:2px solid #fff;font-size:9px;font-style:normal}
+.xp-badge-icon{display:none!important}
+.xp-badge-card{gap:11px}
+.xp-secret-card .leaf-badge-wrap{margin-bottom:2px}
+.public-badge-card .leaf-badge-wrap{margin:0 auto}
+.xp-featured-slot{gap:5px}
+.xp-featured-slot .leaf-badge-wrap{margin-bottom:2px}
+.public-avatar-stage:before,.public-avatar-stage:after{content:none!important;display:none!important}
+.public-avatar-stage{width:100px!important;height:100px!important;border-radius:50%!important;overflow:visible!important}
+.xp-feature-picker .leaf-badge-wrap{width:34px;height:34px;flex:0 0 34px}
+.xp-feature-picker label{align-items:center!important;min-width:0}
+.xp-feature-picker label .leaf-badge-sprite{inset:0}
+.xp-feature-picker label .badge-tier-pill{font-size:7px}
+@media(max-width:380px){
+ .avatar-with-frame.sprite-frame{flex-shrink:0!important}
+ .xp-badge-card .leaf-badge-wrap{width:48px;height:48px}
+ .public-badge-card .leaf-badge-wrap{width:48px;height:48px}
+}
+.leaf-badge-wrap.secret-hidden{background:linear-gradient(145deg,#edf1eb,#fff);border:1px dashed #aebbad}
+.secret-question{font-size:28px;font-weight:950;color:#8a998d;line-height:1}
+/* Weekly contest rows: the same equipped 3D frame used by profile avatars. */
+.leaderboard-screen .social-leader-row .avatar-with-frame.sprite-frame{
+ width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;
+ max-width:44px!important;max-height:44px!important;flex:0 0 44px!important;
+ border:0!important;padding:0!important;margin:0!important;background:transparent!important;
+ box-shadow:none!important;overflow:hidden!important;position:relative!important;
+}
+.leaderboard-screen .social-leader-row .avatar-with-frame.sprite-frame:before{content:none!important;display:none!important}
+.leaderboard-screen .social-leader-row .avatar-with-frame.sprite-frame:after{
+ content:""!important;position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+ background-repeat:no-repeat!important;background-size:300% 300%!important;
+ border:0!important;box-shadow:none!important;mix-blend-mode:normal!important;z-index:1!important;
+}
+.leaderboard-screen .social-leader-row .avatar-with-frame.sprite-frame .avatar-face{
+ width:64%!important;height:64%!important;min-width:64%!important;min-height:64%!important;
+ position:relative!important;z-index:2!important;background:transparent!important;border:0!important;padding:0!important;
+}
+
+/* Sprite artwork is the complete outer circumference; no legacy white/grey ring around it. */
+.avatar-with-frame.sprite-frame,.xp-preview-avatar.sprite-frame{
+ box-sizing:border-box!important;border:0!important;outline:0!important;box-shadow:none!important;
+ background:transparent!important;border-radius:50%!important;overflow:hidden!important;position:relative!important;
+}
+.avatar-with-frame.sprite-frame:before{content:none!important;display:none!important}
+.avatar-with-frame.sprite-frame:after,.xp-preview-avatar.sprite-frame:after{
+ content:""!important;position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+ border:0!important;outline:0!important;box-shadow:none!important;border-radius:50%!important;
+ background-size:300% 300%!important;pointer-events:none!important;z-index:1!important;
+}
+.avatar-with-frame.sprite-frame .avatar-face,.xp-preview-avatar.sprite-frame .avatar-face{
+ width:64%!important;height:64%!important;min-width:64%!important;min-height:64%!important;
+ border:0!important;outline:0!important;box-shadow:none!important;border-radius:50%!important;
+ overflow:hidden!important;background:transparent!important;display:grid!important;place-items:center!important;
+ font-size:var(--avatar-icon-size,22px)!important;line-height:1!important;z-index:2!important;
+}

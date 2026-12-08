@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#244B35">
+<title>Leaf Earn · Account</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/reference-refresh.css">
+<link rel="stylesheet" href="/leaf-polish.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--le-forest:#244b35;--le-leaf:#91a98b;--le-mint:#c6d4be;--le-cream:#f8f6ed;--le-ink:#183322}
+*{box-sizing:border-box}
+body{min-height:100svh;display:grid;place-items:center;padding:18px;background:radial-gradient(ellipse at 8% 5%,#dce9d8 0,transparent 35%),radial-gradient(ellipse at 92% 95%,#f0e8ca 0,transparent 32%),var(--le-cream);font-family:"DM Sans",system-ui,sans-serif;color:var(--le-ink)}
+.login-wrap{width:min(460px,100%);padding:0}
+.login-card{overflow:hidden;background:#fff;border:1px solid #dce5d8;border-radius:28px;box-shadow:0 22px 65px #244b3517}
+.login-hero{position:relative;overflow:hidden;text-align:center;padding:25px 24px 34px;color:#fff;background:linear-gradient(135deg,#244b35 0%,#477b55 58%,#91a98b 100%);border-radius:0 0 44% 12%/0 0 12% 7%}
+.login-hero:before,.login-hero:after{content:"";position:absolute;border:1px solid #ffffff24;border-radius:50%;pointer-events:none}
+.login-hero:before{width:230px;height:230px;right:-92px;top:-140px;box-shadow:0 0 0 24px #ffffff0a,0 0 0 48px #ffffff08}
+.login-hero:after{width:150px;height:150px;left:-88px;bottom:-105px}
+.brand-row{position:relative;z-index:1;display:flex;justify-content:center;align-items:center;gap:10px}
+.brand-row img{width:48px;height:48px;object-fit:contain;filter:drop-shadow(0 5px 10px #0002)}
+.brand-row strong{font-size:20px;letter-spacing:-.5px}
+.login-hero h1{position:relative;z-index:1;font-size:26px;letter-spacing:-.8px;margin:14px 0 5px}
+.login-hero p{position:relative;z-index:1;font-size:12px;line-height:1.5;margin:0;color:#eff7ec}
+.login-body{padding:22px 25px 24px}
+.mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:5px;background:#eff4ed;border-radius:14px;margin-bottom:21px}
+.mode-switch button{border:0;background:transparent;border-radius:10px;padding:11px 8px;font:700 13px "DM Sans",sans-serif;color:#617364;cursor:pointer}
+.mode-switch button.active{background:#fff;color:var(--le-forest);box-shadow:0 3px 12px #244b3512}
+.field{margin:0 0 15px}
+.field label{display:block;font-size:12px;font-weight:800;color:#314c38;margin:0 0 7px}
+.field input{width:100%;min-width:0;border:1px solid #d9e3d6;background:#fbfdf9;border-radius:12px;padding:13px 14px;font:500 14px "DM Sans",sans-serif;color:#1c3424;outline:none}
+.field input:focus{border-color:#6e956d;box-shadow:0 0 0 3px #91a98b25}
+.referral-row{display:flex;gap:8px}
+.referral-row input{flex:1;text-transform:uppercase}
+.paste-btn{flex:0 0 auto;border:1px solid #c8d8c4;background:#edf4e9;color:#315b3d;border-radius:11px;padding:0 15px;font:800 12px "DM Sans",sans-serif}
+.reward-hint{display:block;margin-top:7px;color:#67806a;font-size:10px;line-height:1.4}
+.eligibility{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid #dce8d8;background:#f5f8f2;border-radius:12px;margin:6px 0 17px}
+.eligibility input{width:18px;height:18px;flex:0 0 18px;margin:1px 0 0;accent-color:var(--le-forest)}
+.eligibility span{font-size:11px;line-height:1.55;color:#3d5542;font-weight:600}
+.eligibility a,.legal-links a{color:#285b39;text-decoration:underline;text-underline-offset:2px;font-weight:800}
+.primary-btn{width:100%;border:0;border-radius:13px;padding:14px 16px;background:linear-gradient(135deg,#244b35,#477b55);color:#fff;font:800 14px "DM Sans",sans-serif;box-shadow:0 7px 18px #244b3524}
+.primary-btn:disabled{opacity:.42;box-shadow:none;cursor:not-allowed}
+.google-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:12px;margin:0 0 13px;padding:13px 16px;border:1px solid #d7e2d4;border-radius:13px;background:#fff;color:#244b35;font:800 13px "DM Sans",sans-serif;box-shadow:0 3px 10px #244b350d;cursor:pointer;transition:background .15s,border-color .15s}
+.google-btn:hover{background:#f8fbf6;border-color:#b9cdb4}
+.google-icon{width:19px;height:19px;flex:0 0 19px}
+.auth-divider{display:flex;align-items:center;gap:10px;margin:0 0 15px;color:#829082;font-size:10px;font-weight:700}
+.auth-divider:before,.auth-divider:after{content:"";height:1px;flex:1;background:#e5ece2}
+.error{min-height:18px;margin:10px 0 0;color:#a33e32;font-size:11px;line-height:1.45}
+.legal-links{text-align:center;margin-top:15px;font-size:10px;color:#738174}
+.legal-links a{margin:0 4px}
+.otp-step{display:none}
+.otp-step.open{display:block}
+.account-step.hidden{display:none}
+.otp-heading{text-align:center;margin:2px 0 17px}
+.otp-heading h2{font-size:19px;color:#244b35;margin:0 0 5px}
+.otp-heading p{font-size:11px;line-height:1.5;color:#718071;margin:0}
+.otp-boxes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:18px 0}
+.otp-box{width:100%;min-width:0;height:52px;border:1px solid #d5e1d2;border-radius:12px;background:#fbfdf9;text-align:center;font:800 21px "DM Sans",sans-serif;color:#244b35;outline:none}
+.otp-box:focus{border-color:#6e956d;box-shadow:0 0 0 3px #91a98b25}
+.otp-actions{display:grid;gap:9px}
+.secondary-btn{border:1px solid #d4e1d1;background:#f5f8f2;color:#315b3d;border-radius:12px;padding:12px;font:800 12px "DM Sans",sans-serif}
+.secondary-btn:disabled{opacity:.45}
+.back-link{display:block;border:0;background:none;margin:13px auto 0;color:#607463;font:700 11px "DM Sans",sans-serif;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:380px){.login-body{padding:19px 17px 21px}.login-hero{padding:22px 18px 30px}.otp-boxes{gap:5px}.otp-box{height:48px}}
+</style>
+</head>
+<body>
+<div id="leaf-splash" aria-label="Loading Leaf Earn"><div class="splash-coin"><img src="/assets/leaf-earn-brand.webp" alt="Leaf Earn"></div></div>
+<div class="login-wrap">
+<main class="login-card">
+<header class="login-hero">
+<div class="brand-row"><img src="/assets/leaf-earn-brand.webp" alt="Leaf Earn logo"><strong>Leaf Earn</strong></div>
+<h1>Welcome to Leaf Earn</h1>
+<p>Sign in securely. Earn, redeem and grow with your Leaf community.</p>
+</header>
+<div class="login-body">
+<section id="account-step" class="account-step">
+<div class="mode-switch" role="tablist" aria-label="Account mode">
+<button type="button" id="create-tab" class="active" role="tab" aria-selected="true">Create Account</button>
+<button type="button" id="signin-tab" role="tab" aria-selected="false">Sign In</button>
+</div>
+<button type="button" class="google-btn" id="google-signin" onclick="handleGoogleSignIn()" aria-label="Continue with Google"><svg class="google-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.74 7.18l7.73 6C44.43 37.95 46.98 31.82 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.45-4.89 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Continue with Google</span></button>
+<div class="auth-divider"><span>or continue with email</span></div>
+<div class="field">
+<label for="email">Email address</label>
+<input id="email" type="email" placeholder="you@example.com" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+</div>
+<div id="create-fields">
+<div class="field">
+<label for="referral-code">Referral code <span style="font-weight:500;color:#849184">(optional)</span></label>
+<div class="referral-row"><input id="referral-code" maxlength="16" autocapitalize="characters" autocomplete="off" placeholder="Enter invite code"><button type="button" class="paste-btn" id="paste-referral">Paste</button></div>
+<small class="reward-hint">Valid invite code: you get 50 bonus coins. No code: you get 25 coins.</small>
+</div>
+<label class="eligibility">
+<input id="adult-confirmation" type="checkbox">
+<span>I confirm that I am 18 years or older and agree to Leaf Earn's <a href="/terms.html" target="_blank" rel="noopener">Terms</a> &amp; <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+</label>
+</div>
+<button type="button" class="primary-btn" id="send">Create Account</button>
+<div id="account-error" class="error" role="alert" aria-live="polite"></div>
+</section>
+<section id="otp-step" class="otp-step">
+<div class="otp-heading"><h2>Verify your email</h2><p>Enter the 6-digit code sent to <b id="otp-email"></b></p></div>
+<div class="otp-boxes" aria-label="Six digit email verification code">
+<input class="otp-box" data-otp="0" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1">
+<input class="otp-box" data-otp="1" inputmode="numeric" maxlength="1" aria-label="Digit 2">
+<input class="otp-box" data-otp="2" inputmode="numeric" maxlength="1" aria-label="Digit 3">
+<input class="otp-box" data-otp="3" inputmode="numeric" maxlength="1" aria-label="Digit 4">
+<input class="otp-box" data-otp="4" inputmode="numeric" maxlength="1" aria-label="Digit 5">
+<input class="otp-box" data-otp="5" inputmode="numeric" maxlength="1" aria-label="Digit 6">
+</div>
+<div class="otp-actions">
+<button type="button" class="primary-btn" id="verify">Verify &amp; Continue</button>
+<button type="button" class="secondary-btn" id="resend" disabled>Resend code in 30s</button>
+</div>
+<button type="button" class="back-link" id="back-to-account">Change email address</button>
+<div id="otp-error" class="error" role="alert" aria-live="polite"></div>
+</section>
+<div class="legal-links">Leaf Earn is intended for eligible adults aged 18 or older.<br><a href="/terms.html">Terms &amp; Conditions</a> · <a href="/privacy.html">Privacy Policy</a> · <a href="/help.html">Help &amp; Support</a></div>
+</div>
+</main>
+</div>
+<script>
+(()=> {
+ const $=id=>document.getElementById(id);
+ const params=new URLSearchParams(location.search);
+ const completeMode=params.get("complete")==="1";
+ const rawNext=params.get("next");
+ const safeNext=(()=>{let n=typeof rawNext==="string"&&rawNext.startsWith("/")&&rawNext[1]!=="/"?rawNext:"/?postAuth=1";for(let i=0;i<n.length;i++){const c=n.charCodeAt(i);if(c<32||c===92||c===127){n="/?postAuth=1";break}}if(!/[?&]postAuth=1(?:&|$)/.test(n))n+=(n.includes("?")?"&":"?")+"postAuth=1";return n})();
+ let mode="create",email="",sessionReady=false,resendTimer=null,resendLeft=0;
+ const boxes=()=>Array.from(document.querySelectorAll("[data-otp]"));
+ const accountError=m=>{$("account-error").textContent=m||""};
+ const otpError=m=>{$("otp-error").textContent=m||""};
+ const getAuth=()=>window.hatchable?.auth;
+ function showAccount(){ $("account-step").classList.remove("hidden");$("otp-step").classList.remove("open"); }
+ function showOtp(){ $("account-step").classList.add("hidden");$("otp-step").classList.add("open");$("otp-email").textContent=email;boxes().forEach(x=>x.value="");boxes()[0]?.focus(); }
+ window.handleGoogleSignIn=()=>{ console.info("Leaf Earn: Google Sign-In is a placeholder. Connect Firebase Auth here."); };
+ function updateMode(next){
+  if(sessionReady)return;
+  mode=next;
+  $("create-tab").classList.toggle("active",mode==="create");$("signin-tab").classList.toggle("active",mode==="signin");
+  $("create-tab").setAttribute("aria-selected",String(mode==="create"));$("signin-tab").setAttribute("aria-selected",String(mode==="signin"));
+  $("create-fields").hidden=mode!=="create";
+  $("send").textContent=mode==="create"?"Create Account":"Send Sign-In OTP";
+  updateSubmit();
+ }
+ function updateSubmit(){
+  const valid=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("email").value.trim());
+  $("send").disabled=sessionReady?$("adult-confirmation").checked!==true:(!valid||(mode==="create"&&!$("adult-confirmation").checked));
+ }
+ function stopResend(){if(resendTimer)clearInterval(resendTimer);resendTimer=null;}
+ function startResendTimer(){
+  stopResend();resendLeft=30;$("resend").disabled=true;$("resend").textContent="Resend code in 30s";
+  resendTimer=setInterval(()=>{resendLeft=Math.max(0,resendLeft-1);$("resend").textContent=resendLeft?"Resend code in "+resendLeft+"s":"Resend code";$("resend").disabled=resendLeft>0;if(!resendLeft)stopResend()},1000);
+ }
+ async function requestJson(path,method,body){
+  const response=await fetch(path,{method,credentials:"same-origin",headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+  let payload={};try{payload=await response.json()}catch(e){}
+  if(!response.ok)throw new Error(payload.error||payload.message||"Request failed. Please try again.");
+  return payload;
+ }
+ function done(){
+  const target=new URL(safeNext,location.origin);
+  const referral=String($("referral-code")?.value||params.get("ref")||"").trim().toUpperCase();
+  if(referral&&/^[A-Z0-9_-]{3,16}$/.test(referral))target.searchParams.set("ref",referral);
+  try{localStorage.removeItem("leaf_pending_referral_code")}catch(e){}
+  location.replace(target.pathname+target.search+target.hash);
+ }
+ async function completeAccount(){
+  if(!$("adult-confirmation").checked){if(sessionReady)showAccount();accountError("Please confirm the 18+ eligibility and accept the Terms & Privacy Policy.");return}
+  const referral=String($("referral-code").value||"").trim().toUpperCase();
+  if(referral&&!/^[A-Z0-9_-]{3,16}$/.test(referral)){if(sessionReady)showAccount();accountError("Enter a valid referral code format, or leave it blank.");return}
+  $("send").disabled=true;accountError("");
+  try{
+   const result=await requestJson("/api/app","POST",{action:"onboarding_complete",adult_confirmed:true,terms_privacy_accepted:true,referral_code:referral});
+   if(!result.ok)throw new Error(result.error||"Account setup could not be completed.");
+   done();
+  }catch(err){
+   if(err.message==="referral_setup_already_completed"){
+    try{const payload=await requestJson("/api/app","GET");if(!payload.needs_age_verification&&!payload.needs_referral_code){done();return}}catch(e){}
+   }
+   const message=err.message==="invalid_referral_code"?"That referral code was not found. Correct it or remove it to receive the 25-coin signup bonus.":err.message==="age_not_eligible"?"This account does not meet Leaf Earn's 18+ eligibility requirement.":err.message==="adult_confirmation_and_terms_acceptance_required"?"Confirm the 18+ eligibility and accept the Terms & Privacy Policy.":err.message;
+   accountError(message);
+   sessionReady=true;showAccount();$("create-tab").disabled=true;$("signin-tab").disabled=true;$("send").textContent="Complete Account";
+   $("send").disabled=!$("adult-confirmation").checked;
+  }
+ }
+ function isDailyOtpLimitError(err){
+  const message=String(err?.message||"");
+  return /(daily|per.day|today).*(limit|quota)|(limit|quota).*(daily|per.day|today)/i.test(message)
+   || ["daily_otp_limit_reached","daily_email_limit_reached","email_daily_limit","daily_limit_reached","daily_limit_exceeded","daily_email_limit_exceeded","email_otp_daily_limit"].includes(String(err?.code||"").toLowerCase());
+ }
+ async function send(){
+  if(sessionReady){await completeAccount();return}
+  email=$("email").value.trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){accountError("Enter a valid email address.");return}
+  if(mode==="create"&&!$("adult-confirmation").checked){accountError("Confirm the 18+ eligibility and accept the Terms & Privacy Policy to continue.");return}
+  const auth=getAuth();if(!auth?.startLogin){accountError("Email OTP is loading. Refresh this page and try again.");return}
+  $("send").disabled=true;accountError("");
+  try{await auth.startLogin({email});showOtp();startResendTimer()}
+  catch(err){accountError(isDailyOtpLimitError(err)?"Daily email code limit reached for today. Email sign-ins resume at 5:30 AM IST.":(err?.message||"Could not send a sign-in code. Try again."));}
+  finally{updateSubmit()}
+ }
+ async function afterSignin(){
+  try{
+   const payload=await requestJson("/api/app","GET");
+   if(payload.needs_age_verification||payload.needs_referral_code){
+    sessionReady=true;mode="create";$("create-tab").classList.add("active");$("signin-tab").classList.remove("active");$("create-tab").disabled=true;$("signin-tab").disabled=true;$("create-fields").hidden=false;$("send").textContent="Complete Account";showAccount();updateSubmit();accountError("Complete your account setup below to continue.");return;
+   }
+  }catch(err){
+   if(err.message!=="authentication_required"){otpError(err.message);return}
+  }
+  done();
+ }
+ async function verify(){
+  const code=boxes().map(x=>x.value).join("");
+  if(!/^\d{6}$/.test(code)){otpError("Enter all 6 digits of the verification code.");return}
+  const auth=getAuth();if(!auth?.verifyCode){otpError("Email verification is temporarily unavailable. Refresh and try again.");return}
+  $("verify").disabled=true;otpError("");
+  try{
+   const result=await auth.verifyCode({email,code});
+   if(!result?.user)throw new Error("That code could not be verified. Request a new one.");
+   sessionReady=true;stopResend();
+   if(mode==="create"){await completeAccount()}
+   else await afterSignin();
+  }catch(err){otpError(err?.message||"That code could not be verified.")}
+  finally{$("verify").disabled=false}
+ }
+ async function resend(){
+  if(resendLeft>0)return;
+  const auth=getAuth();if(!auth?.startLogin)return;
+  $("resend").disabled=true;otpError("");
+  try{await auth.startLogin({email});startResendTimer();otpError("A new code has been sent.")}
+  catch(err){$("resend").disabled=false;otpError(isDailyOtpLimitError(err)?"Daily email code limit reached for today. Email sign-ins resume at 5:30 AM IST.":(err?.message||"Could not resend the code."))}
+ }
+ $("create-tab").addEventListener("click",()=>updateMode("create"));
+ $("signin-tab").addEventListener("click",()=>updateMode("signin"));
+ $("email").addEventListener("input",updateSubmit);
+ $("adult-confirmation").addEventListener("change",updateSubmit);
+ $("send").addEventListener("click",send);
+ $("verify").addEventListener("click",verify);
+ $("resend").addEventListener("click",resend);
+ $("back-to-account").addEventListener("click",()=>{stopResend();sessionReady=false;$("create-tab").disabled=false;$("signin-tab").disabled=false;showAccount();updateMode(mode);otpError("")});
+ $("paste-referral").addEventListener("click",async()=>{
+  try{const value=String(await navigator.clipboard.readText()||"").trim().toUpperCase();if(value){$("referral-code").value=value;accountError("");}}
+  catch(e){accountError("Clipboard access is unavailable. Paste the code into the field manually.")}
+ });
+ boxes().forEach((box,index)=>{
+  box.addEventListener("input",()=>{
+   const digits=box.value.replace(/\D/g,"");
+   if(digits.length>1){digits.slice(0,6-index).split("").forEach((digit,j)=>{if(boxes()[index+j])boxes()[index+j].value=digit});boxes()[Math.min(5,index+digits.length-1)]?.focus()}
+   else{box.value=digits.slice(-1);if(box.value&&index<5)boxes()[index+1].focus()}
+   otpError("");
+  });
+  box.addEventListener("keydown",event=>{if(event.key==="Backspace"&&!box.value&&index>0){boxes()[index-1].focus();boxes()[index-1].value=""}if(event.key==="Enter")verify()});
+  box.addEventListener("paste",event=>{event.preventDefault();const digits=(event.clipboardData?.getData("text")||"").replace(/\D/g,"").slice(0,6);digits.split("").forEach((digit,j)=>{if(boxes()[j])boxes()[j].value=digit});boxes()[Math.min(5,digits.length)]?.focus()});
+ });
+ async function init(){
+  const invite=params.get("ref");
+  let saved="";
+  try{saved=localStorage.getItem("leaf_pending_referral_code")||"";if(invite&&/^[A-Z0-9_-]{3,16}$/i.test(invite.trim())){saved=invite.trim().toUpperCase();localStorage.setItem("leaf_pending_referral_code",saved)}}catch(e){}
+  $("referral-code").value=String(invite||saved||"").trim().toUpperCase();
+  const auth=getAuth();if(!auth?.getSession){accountError("Sign-in service is loading. Refresh this page in a moment.");return}
+  try{
+   const session=await auth.getSession();
+   if(session?.user){
+    if(completeMode){sessionReady=true;$("create-tab").disabled=true;$("signin-tab").disabled=true;$("send").textContent="Complete Account";showAccount();updateSubmit()}
+    else done();
+   }
+  }catch(e){accountError("Could not connect. Please try again.")}
+  updateSubmit();
+ }
+ const minimumSplash=new Promise(resolve=>setTimeout(resolve,900));
+ init().finally(async()=>{await minimumSplash;const splash=$("leaf-splash");if(splash){splash.classList.add("is-leaving");setTimeout(()=>splash.remove(),250)}});
+})();
+</script>
+</body>
+</html>

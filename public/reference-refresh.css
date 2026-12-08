@@ -1,0 +1,36 @@
+/* November polish: compact balances, stronger type, clear reward targets and tactile scratch card */
+:root{--ink:#10251a;--muted:#536456;--forest:#183f2b;--border:#dce4d7;--sage:#83a879}
+body{font-family:"DM Sans",ui-sans-serif,system-ui,sans-serif;color:var(--ink);font-weight:500}
+h1,h2,h3,strong,b,.btn,.nav-item.active{color:var(--ink);font-weight:800}
+.hero h2,.hero strong,.hero .btn-light{color:var(--forest)}
+.hero{color:#fff}.hero h2{color:#fff}.hero p{color:#e0eadb}
+.top-actions{flex-shrink:0;min-width:0;gap:7px}
+.brand{min-width:0;flex-shrink:1}
+.coin-pill-button{min-width:0;max-width:164px;flex:0 1 auto;overflow:hidden;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--border);cursor:pointer;color:var(--ink)}
+.coin-pill-button .coin-compact{font-size:13px;font-weight:900;font-variant-numeric:tabular-nums;max-width:76px;overflow:hidden;text-overflow:ellipsis}
+.coin-pill-button small{font-size:9px;font-weight:800;letter-spacing:.4px;color:var(--muted)}
+.topbar .icon-btn{flex:0 0 40px}
+.streak-chip{display:inline-flex;align-items:center;white-space:nowrap;margin-left:5px;padding:4px 9px;border-radius:99px;background:#e4efdf;color:#234b30;font-size:11px;font-weight:900}
+.goal-strip{margin:13px 0 8px;padding:14px 15px;border:1px solid #d9e3d4;border-radius:17px;background:linear-gradient(120deg,#fff,#f0f5eb)}
+.goal-top{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#36523c;font-size:10px;font-weight:900;letter-spacing:.7px}
+.goal-top b{font-size:11px;letter-spacing:0;text-align:right}
+.goal-track{height:8px;margin:10px 0 7px;border-radius:99px;background:#e2e9dd;overflow:hidden}
+.goal-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#6e9b65,#244b35);transition:width .35s ease}
+.goal-strip small{color:#536456;font-size:10px;font-weight:700}
+.scratch-card{position:relative;isolation:isolate;overflow:hidden;border:2px dashed #6f9565;background:linear-gradient(145deg,#f6f9f1,#dce9d5);box-shadow:inset 0 0 0 5px #ffffffa8,0 14px 28px #173f2b18}
+.scratch-card:before{content:"";position:absolute;inset:8px;border:1px solid #ffffff;border-radius:14px;pointer-events:none;z-index:4}
+.scratch-card:after{content:"";position:absolute;inset:-60% -35%;z-index:1;pointer-events:none;background:linear-gradient(110deg,transparent 42%,#ffffff70 49%,transparent 56%);transform:translateX(-65%);animation:leaf-shimmer 3.2s ease-in-out infinite}
+.scratch-card-back{position:relative;z-index:0}
+.scratch-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:2;border-radius:inherit;touch-action:none}
+.scratch-foil-hint{position:absolute;z-index:5;bottom:13px;left:0;right:0;text-align:center;font-size:9px;font-weight:900;letter-spacing:2px;color:#294b32;pointer-events:none}
+@keyframes leaf-shimmer{0%,30%{transform:translateX(-70%)}75%,100%{transform:translateX(70%)}}
+@media(max-width:380px){.brand small{font-size:8px;letter-spacing:1px}.coin-pill-button{max-width:128px;padding:8px 9px;gap:5px}.coin-pill-button .coin-compact{max-width:54px;font-size:12px}.coin-pill-button small{font-size:8px}.topbar{gap:6px}}
+.ad-image-modal{position:relative;overflow:hidden;width:min(390px,100%);height:min(650px,82vh);padding:0;border-radius:24px;background:#102b36;color:#fff;box-shadow:0 24px 70px #0006}
+.ad-image-modal>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ad-image-shade{position:absolute;inset:0;background:linear-gradient(180deg,#071c2a12 28%,#071c2ad9 100%);pointer-events:none}
+.ad-copy{position:absolute;inset:auto 0 0;padding:24px 20px 20px;color:#fff;text-align:left}
+.ad-chip{display:inline-block;padding:6px 9px;border:1px solid #ffffff70;border-radius:99px;background:#0e263b75;color:#fff;font-size:9px;font-weight:900;letter-spacing:1px}
+.ad-copy h3{margin:12px 0 5px;color:#fff;font-size:23px}
+.ad-copy p{color:#eef4f4;font-size:12px;line-height:1.55}
+.ad-countdown{margin:15px 0 10px;color:#fff;font-size:12px;font-weight:800}
+.ad-cancel{border-color:#ffffff80;color:#fff;background:#ffffff18}

@@ -1,0 +1,58 @@
+/* Profile + Settings compact mobile refresh */
+.profile-page-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:5px 0 14px}
+.profile-page-heading h1{margin:0;font-size:23px;line-height:1.15;font-weight:900;letter-spacing:-.55px;color:var(--forest,#244b35)}
+.profile-heading-actions{display:flex;align-items:center;gap:9px}
+.profile-round-action{width:39px;height:39px;display:grid;place-items:center;border:1px solid #e1eae0;border-radius:50%;background:#fff;color:#244b35;font-size:17px;box-shadow:0 3px 12px #244b350b}
+.xp-creator-unlocked-pill{display:inline-flex;align-items:center;justify-content:center;margin-top:9px;padding:6px 11px;border-radius:99px;background:#eaf5e9;color:#27633b;font-size:9px;font-weight:850;letter-spacing:.1px}
+.xp-profile-primary-actions{display:grid;grid-template-columns:minmax(0,1fr) 46px;gap:9px;width:100%;margin:1px 0 14px}
+.xp-profile-primary-actions .xp-edit-profile-btn{width:100%;min-height:46px;border:0;border-radius:999px;background:#173f2b;color:#fff;font-size:13px;font-weight:850;box-shadow:0 6px 16px #173f2b20}
+.xp-profile-chat-btn{width:46px;height:46px;border:1px solid #dce8dc;border-radius:50%;background:#fff;font-size:18px}
+.xp-profile-badges{padding:13px!important;border-radius:19px!important}
+.xp-badge-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;margin-bottom:12px;border-radius:999px;background:#f0f5ef}
+.xp-badge-tabs button{min-height:35px;border:0;border-radius:999px;background:transparent;color:#718074;font-size:11px;font-weight:800}
+.xp-badge-tabs button.active{background:#fff;color:#214b32;box-shadow:0 2px 8px #244b3512}
+.xp-profile-badges .xp-badge-grid,.xp-profile-badges .xp-secret-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.xp-profile-badges .xp-badge-card{min-width:0;display:flex;align-items:center;gap:8px;padding:9px 7px;border:1px solid #e5ece3;border-radius:13px;background:#fbfdfb}
+.xp-profile-badges .xp-badge-card .leaf-badge-wrap{width:39px;height:39px;flex:0 0 39px}
+.xp-profile-badges .xp-badge-copy{min-width:0;flex:1}
+.xp-profile-badges .xp-badge-copy b{display:block;font-size:10px;line-height:1.2;color:#315b3e}
+.xp-profile-badges .xp-badge-copy span,.xp-profile-badges .xp-badge-copy small{display:block;margin-top:3px;font-size:8px;line-height:1.2;color:#7b8c7e}
+.xp-profile-badges .xp-progress{height:3px;margin-top:5px;border-radius:99px;background:#e7eee5;overflow:hidden}
+.xp-profile-badges .xp-progress i{display:block;height:100%;border-radius:99px;background:#4c9560}
+.xp-profile-badges .xp-secret-card{min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 7px;border:1px solid #e5ece3;border-radius:13px;background:#fbfdfb;text-align:center}
+.xp-profile-badges .xp-secret-card .leaf-badge-wrap{width:39px;height:39px}
+.xp-profile-badges .xp-secret-card b{font-size:9px;color:#315b3e}
+.xp-profile-badges .xp-secret-card small{font-size:8px;color:#849287}
+.xp-profile-badges .xp-secret-card .xp-progress{width:100%}
+.xp-settings-summary{display:flex;align-items:center;gap:11px;padding:13px;margin:0 0 13px;border:1px solid #e3ebe1;border-radius:18px;background:#fff;box-shadow:0 5px 18px #244b3508}
+.xp-settings-avatar{width:48px;height:48px;flex:0 0 48px;border-radius:50%;overflow:hidden;display:grid;place-items:center}
+.xp-settings-identity{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+.xp-settings-identity b{font-size:13px;color:#244b35}
+.xp-settings-identity span{font-size:10px;color:#68796c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xp-settings-identity small{font-size:9px;color:#94a096}
+.xp-settings-edit{width:34px;height:34px;flex:0 0 34px;border:1px solid #e4ebe2;border-radius:50%;background:#f7faf6;color:#315b3e;font-size:16px}
+.xp-settings-group{margin:0 0 12px;padding:13px 13px 4px;border:1px solid #e5ece3;border-radius:18px;background:#fff;box-shadow:0 5px 18px #244b3507}
+.xp-settings-group h3{margin:0 0 7px;padding:0 1px 8px;color:#315b3e;font-size:12px;font-weight:900;letter-spacing:.15px}
+.xp-clean-setting-row{position:relative;display:flex;align-items:center;gap:10px;width:100%;min-height:49px;padding:7px 1px;border:0;border-top:1px solid #f0f3ef;background:transparent;text-align:left;color:#263e2e}
+.xp-setting-icon{width:31px;height:31px;flex:0 0 31px;display:grid;place-items:center;border-radius:50%;background:#edf5eb;font-size:14px}
+.xp-setting-label{flex:1;min-width:0;font-size:11px;font-weight:700;line-height:1.25;color:#344b39}
+.xp-clean-link{cursor:pointer}
+.xp-setting-chevron{font-size:23px;line-height:1;color:#9aa89c;padding:0 4px}
+.xp-switch{position:relative;width:39px;height:23px;flex:0 0 39px}
+.xp-switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}
+.xp-switch i{position:absolute;inset:0;border-radius:99px;background:#d9e1d8;transition:background .18s}
+.xp-switch i:after{content:"";position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0002;transition:transform .18s}
+.xp-switch input:checked+i{background:#39834d}
+.xp-switch input:checked+i:after{transform:translateX(16px)}
+.xp-switch input:focus-visible+i{outline:3px solid #8bbd8e;outline-offset:2px}
+.xp-settings-download{flex:0 0 auto;padding:7px 10px;border-radius:99px;background:#eaf5e9;color:#28643b;text-decoration:none;font-size:9px;font-weight:850}
+.xp-coming-soon{padding:5px 8px;border-radius:99px;background:#f1f3f0;color:#89958b;font-size:8px;font-weight:800}
+.xp-blocked-list[hidden]{display:none}
+.xp-blocked-user{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 3px;border-top:1px solid #f0f3ef;font-size:10px}
+.xp-blocked-user small{display:block;color:#8b998e}
+.xp-blocked-user button{padding:6px 9px;border:1px solid #dfe9dd;border-radius:99px;background:#fff;color:#42694a;font-size:9px;font-weight:800}
+.xp-settings-empty{padding:10px 3px;border-top:1px solid #f0f3ef;color:#8b998e;font-size:10px}
+.xp-settings-account-actions{display:flex;flex-direction:column;gap:9px;margin:18px 0 30px;padding-top:4px}
+.xp-settings-account-actions button{min-height:45px;border:1px solid #e4ebe2;border-radius:14px;background:#fff;color:#44594a;font-size:11px;font-weight:800}
+.xp-settings-account-actions button:last-child{border-color:#f0dddd;color:#a34a4a}
+@media(max-width:380px){.profile-page-heading h1{font-size:21px}.xp-profile-badges .xp-badge-card{gap:6px;padding:8px 5px}.xp-profile-badges .xp-badge-card .leaf-badge-wrap{width:34px;height:34px;flex-basis:34px}.xp-settings-group{padding-left:11px;padding-right:11px}}

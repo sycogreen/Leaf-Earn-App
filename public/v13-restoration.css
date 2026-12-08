@@ -1,0 +1,142 @@
+/* Leaf Earn V13 visual restoration — soft leaf-green canvas, clear dark-green type */
+:root{
+ --sage:#82bf79;--sage-light:#cce5c4;--tint:#e6f3e1;--cream:#eaf5e6;--white:#fff;
+ --forest:#205c3b;--ink:#183626;--muted:#718474;--border:#dce9d7;--gold:#d7ad4d;
+ --danger:#b45e50;--shadow:0 10px 28px rgba(32,92,59,.09)
+}
+html,body{background:#e8f5e4;color:var(--ink);font-family:"DM Sans",ui-sans-serif,system-ui,sans-serif}
+body{font-weight:500}
+h1,h2,h3,h4,strong,b,.btn,.nav-item.active{color:var(--ink);font-weight:800}
+.app-shell{width:100%;max-width:760px;min-height:100svh;margin:0 auto;padding:12px 16px calc(108px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#f8fff4 0%,#f3fbed 100%);box-shadow:0 0 36px rgba(32,92,59,.08)}
+.topbar{position:sticky;top:0;z-index:18;margin:-12px -16px 16px;padding:10px 16px;background:#f8fff4f2;border-bottom:1px solid #dce9d7;backdrop-filter:blur(14px)}
+.brand{min-width:0;gap:11px;color:#173b28;font-size:20px}
+.brand-mark{width:52px;height:52px;flex:0 0 52px;border-radius:50%;overflow:hidden;background:#205c3b;box-shadow:0 6px 18px rgba(32,92,59,.18)}
+.brand-mark img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.brand small{color:#5f7564;font-size:9px;letter-spacing:1.25px}
+.top-actions{gap:8px;flex-shrink:0}
+.coin-pill-button{max-width:154px;min-width:0;gap:6px;padding:8px 10px;color:#173b28}
+.coin-pill-button .coin-compact{max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:900}
+.coin-pill-button small{font-size:8px;letter-spacing:.4px;color:#6e806f}
+.topbar .icon-btn{width:42px;height:42px;flex:0 0 42px}
+.greeting{margin:16px 0 18px}
+.greeting h1{font-size:25px;letter-spacing:-.7px}
+.greeting p{color:#687d6c;font-size:12px;line-height:1.45}
+.hero{min-height:190px;padding:25px 24px;border-radius:22px;background:linear-gradient(125deg,#8bd37f 0%,#4baf69 54%,#205c3b 100%);box-shadow:0 12px 24px rgba(32,92,59,.16)}
+.hero h2{color:#fff;font-size:24px;font-weight:900}
+.hero p{color:#eaf8e7;font-size:11px;line-height:1.55}
+.hero .eyebrow{color:#e4f4df}
+.hero-art{margin-right:0}
+.btn{background:linear-gradient(110deg,#72c879,#2c8650);color:#fff;border-radius:12px;font-weight:850}
+.btn-light{background:#fff;color:#205c3b}
+.btn-line{background:#fff;color:#205c3b;border:1px solid var(--border)}
+.section-head{margin:24px 0 13px}
+.section-head h2{font-size:17px;color:#193c29}
+.section-head p{color:#778a78;font-size:11px}
+.earn-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.earn-card{min-height:142px;padding:14px;border:1px solid #e0ebdc;border-radius:17px;background:#fff;box-shadow:0 6px 18px rgba(32,92,59,.06)}
+.earn-card strong{font-size:12px}
+.earn-card small{color:#778779;font-size:10px}
+.reward{color:#285b3b;font-size:10px}
+.earn-icon{width:62px;height:62px;margin-bottom:8px;border-radius:15px;background:#e8f4e3;display:grid;place-items:center}
+.leaf-sprite{display:inline-block;width:62px;height:62px;flex:0 0 auto;background-image:url("/assets/leaf-feature-sprite.webp");background-size:300% 200%;background-repeat:no-repeat;vertical-align:middle}
+.earn-icon .leaf-sprite{width:66px;height:66px}
+.leaf-spin{background-position:0 0}.leaf-quiz{background-position:50% 0}.leaf-leaderboard{background-position:100% 0}.leaf-refer{background-position:0 100%}.leaf-google_play{background-position:50% 100%}.leaf-upi{background-position:100% 100%}
+.panel,.stat-card,.package-card,.activity-card{border:1px solid #e0ebdc;border-radius:17px;background:#fff;box-shadow:0 6px 18px rgba(32,92,59,.055)}
+.streak-panel{padding:16px}
+.streak-day{background:#f5f8f2;color:#708273}
+.streak-day.done{background:#e5f2df;color:#205c3b}
+.streak-day.today{outline:1px solid #79b976}
+.wallet-hero{background:linear-gradient(120deg,#83ce78,#38945c 65%,#205c3b);border-radius:20px;box-shadow:0 12px 24px rgba(32,92,59,.15)}
+.wallet-total{font-size:34px;font-weight:900}
+.wallet-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.wallet-stats .stat-card{padding:12px 10px;min-width:0}
+.wallet-stats .stat-card strong{font-size:17px;overflow-wrap:anywhere}
+.payout-switch{background:#e5f2df;border-radius:14px;padding:4px}
+.payout-switch button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px}
+.payout-switch .leaf-sprite{width:28px;height:28px}
+.package-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.package-card{padding:12px;min-width:0}
+.package-card .gift{height:126px;display:grid;place-items:center;background:linear-gradient(145deg,#fff,#f2f8ee);border-radius:14px;margin-bottom:8px}
+.package-card .gift .leaf-sprite{width:118px;height:118px}
+.package-card h3{font-size:11px;line-height:1.35}
+.package-card .value{font-size:21px;color:#205c3b}
+.package-card p{font-size:9px;margin:4px 0 9px}
+.package-card .coins-cost{font-size:10px;padding:6px 8px}
+.package-card .btn{width:100%;padding:9px 7px;font-size:10px}
+.gift-package:after{display:none}
+.issued-code{display:grid;gap:5px;margin:10px 0;padding:12px;border:1px solid #cce4c5;border-radius:12px;background:#f1faed}
+.issued-code small{font-size:10px;color:#54705a;font-weight:800}
+.issued-code b{font-size:15px;letter-spacing:.6px;overflow-wrap:anywhere;color:#17452d}
+.redemption-user-card,.redemption-admin-card{border:1px solid #dfebda;border-radius:16px;background:#fff;padding:14px;margin-bottom:10px}
+.notice{background:#f4f9e9;border-color:#dce9c9;color:#506943}
+.wheel{box-shadow:0 12px 28px rgba(32,92,59,.16);border:9px solid #fff}
+.wheel-label{inset:36%;display:grid;place-items:center;border-radius:50%;background:#fff;color:#205c3b;box-shadow:0 3px 12px rgba(32,92,59,.15)}
+.wheel-label .leaf-sprite{width:48px;height:48px}
+.scratch-card{height:205px;border:2px dashed #78aa70;border-radius:20px;background:linear-gradient(145deg,#f8fff4,#dcefd5);box-shadow:inset 0 0 0 5px #ffffffa8,0 12px 24px rgba(32,92,59,.1)}
+.bottom-nav{left:50%;transform:translateX(-50%);width:min(100%,760px);padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:#ffffffed;border:1px solid #e0ebdc;border-bottom:0;border-radius:17px 17px 0 0;box-shadow:0 -8px 26px rgba(32,92,59,.08)}
+.nav-item{font-size:10px;color:#758577}
+.nav-item span{font-size:20px}
+.nav-item.active span{background:#e1f1dc;border-radius:10px;padding:6px 12px}
+.screen-title h1{color:#193c29}
+.stats-grid{gap:10px}
+.modal{background:#fbfff8;border:1px solid #dfebda}
+.modal-head h3{color:#193c29}
+.redeem-confirm{background:#205c3b!important;color:#fff!important}
+.admin-shell{max-width:1440px;padding:22px;background:#eaf5e6}
+.admin-layout{grid-template-columns:230px minmax(0,1fr);gap:18px}
+.admin-side{background:linear-gradient(180deg,#205c3b,#16452d);box-shadow:0 12px 26px rgba(32,92,59,.14)}
+.admin-side button{color:#e3f1df}
+.admin-main{background:#f7fff3;border:1px solid #dce9d7;border-radius:18px;padding:20px;box-shadow:0 8px 24px rgba(32,92,59,.06)}
+.admin-main .screen-title{margin-top:0}
+.redemption-admin-actions{display:flex;gap:8px;flex-wrap:wrap}
+.issue-code-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;width:100%}
+.issue-code-form .field{flex:1 1 220px;margin:0}
+.issue-code-form .btn{white-space:nowrap}
+.redemption-admin-card{box-shadow:0 7px 18px rgba(32,92,59,.06)}
+@media(min-width:760px){
+ .app-shell{max-width:760px}
+ .package-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .earn-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+ .app-shell{padding:10px 12px calc(104px + env(safe-area-inset-bottom))}
+ .topbar{margin:-10px -12px 15px;padding:9px 12px}
+ .brand{font-size:17px;gap:8px}
+ .brand-mark{width:44px;height:44px;flex-basis:44px}
+ .brand small{font-size:8px;letter-spacing:.8px}
+ .coin-pill-button{max-width:128px;padding:7px 8px;gap:5px}
+ .coin-pill-button .coin-compact{max-width:56px;font-size:11px}
+ .coin-pill-button small{font-size:7px}
+ .topbar .icon-btn{width:38px;height:38px;flex-basis:38px}
+ .hero{min-height:166px;padding:19px 16px}
+ .hero h2{font-size:21px}
+ .hero-art{width:72px;height:72px}
+ .earn-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .earn-card{min-height:134px;padding:11px}
+ .earn-icon{width:52px;height:52px}
+ .earn-icon .leaf-sprite{width:60px;height:60px}
+ .wallet-stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .wallet-stats .stat-card{padding:10px 7px}
+ .wallet-stats .stat-card strong{font-size:14px}
+ .package-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .package-card{padding:9px}
+ .package-card .gift{height:104px}
+ .package-card .gift .leaf-sprite{width:98px;height:98px}
+ .package-card .value{font-size:19px}
+ .package-card .btn{font-size:9px;padding:8px 4px}
+ .bottom-nav{width:100%;padding-left:6px;padding-right:6px}
+ .nav-item{min-width:0;flex:1;padding:4px 2px}
+ .admin-shell{padding:10px}
+ .admin-layout{grid-template-columns:1fr}
+ .admin-side{position:static;display:flex;overflow:auto;gap:5px}
+ .admin-side button{white-space:nowrap;width:auto}
+ .admin-main{padding:12px}
+}
+@media(max-width:360px){
+ .brand small{display:none}
+ .coin-pill-button{max-width:116px}
+ .coin-pill-button small{display:none}
+ .package-card .gift{height:88px}
+ .package-card .gift .leaf-sprite{width:82px;height:82px}
+ .package-card .btn{font-size:8px}
+}

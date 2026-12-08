@@ -1,0 +1,165 @@
+/* Instagram-style Leaf Earn profiles and visual customisation hub */
+.xp-instagram-profile,.public-profile-card{position:relative;overflow:hidden;border:1px solid #dfe9dc;border-radius:24px;background:#fff;box-shadow:0 12px 30px #1d43280d}
+.xp-profile-cover,.public-profile-banner{height:132px;position:relative;overflow:hidden;background-size:cover;background-position:center}
+.banner-soft_mint_wave{background:radial-gradient(ellipse at 12% 20%,#ffffffb8 0 12%,transparent 40%),linear-gradient(125deg,#e5f5dc 0%,#b8e0b0 46%,#6ea97a 100%)}
+.banner-soft_mint_wave:after,.banner-emerald_forest:after,.banner-royal_gold_dusk:after,.banner-midnight_aura:after{content:"";position:absolute;width:230px;height:230px;border:1px solid #ffffff70;border-radius:50%;right:-55px;top:-145px;box-shadow:0 0 0 24px #ffffff18,0 0 0 50px #ffffff10}
+.banner-emerald_forest{background:radial-gradient(ellipse at 16% 100%,#a5f3bd88,transparent 45%),linear-gradient(125deg,#0c4a32,#168451 54%,#92c94d)}
+.banner-royal_gold_dusk{background:radial-gradient(ellipse at 16% 100%,#ffe8a588,transparent 45%),linear-gradient(125deg,#6e3f1b,#c18b30 55%,#f2d88c)}
+.banner-midnight_aura{background:radial-gradient(ellipse at 18% 100%,#8ddde788,transparent 45%),linear-gradient(125deg,#17233d,#334c75 56%,#6c8fa7)}
+.xp-profile-main{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 18px 19px}
+.xp-profile-avatar-stage{width:84px;height:84px;margin-top:-43px;position:relative;z-index:2;display:grid;place-items:center;border-radius:50%;overflow:visible}
+.xp-profile-avatar-stage .avatar-with-frame{width:84px!important;height:84px!important;min-width:84px!important;min-height:84px!important;max-width:84px!important;max-height:84px!important;flex:0 0 84px!important}
+.xp-profile-display-name,.public-profile-content h1{margin:9px 0 2px;font-size:25px;line-height:1.2;letter-spacing:-.45px;font-weight:900;overflow-wrap:anywhere}
+.xp-profile-handle,.public-profile-handle{font-size:12px;font-weight:750;color:#7a8d7d}
+.xp-tier-pill,.public-profile-tier{display:inline-flex;margin-top:9px;padding:6px 12px;border-radius:99px;background:#edf7e9;color:#28613b;font-size:9px;font-weight:900;letter-spacing:.65px}
+.xp-profile-bio,.public-profile-bio{max-width:440px;margin:10px 0 0;color:#607968;font-size:13px;line-height:1.55}
+.xp-profile-streak,.public-profile-streak{display:block;margin-top:9px;color:#819185;font-size:10px;font-weight:700}
+.xp-instagram-metrics,.public-profile-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:13px 0;padding:13px 3px;border:1px solid #e2ebdf;border-radius:17px;background:linear-gradient(135deg,#fff,#f7fbf5)}
+.xp-instagram-metrics>div,.xp-instagram-metrics>button,.public-profile-stats>div,.public-profile-stats>button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;padding:2px 3px;border:0;border-right:1px solid #e7eee5;background:transparent;text-align:center}
+.xp-instagram-metrics>*:last-child,.public-profile-stats>*:last-child{border-right:0}
+.xp-instagram-metrics b,.public-profile-stats b{font-size:16px;line-height:1.2;color:#214b32;font-variant-numeric:tabular-nums}
+.xp-instagram-metrics small,.public-profile-stats small{font-size:9px;color:#7c8e80;line-height:1.25}
+.xp-instagram-actions,.public-profile-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;margin:0 0 13px}
+.xp-instagram-actions .btn,.public-profile-actions .btn{min-width:0;min-height:42px;padding:8px 5px;font-size:10px;display:flex;align-items:center;justify-content:center;gap:5px;white-space:normal}
+.inbox-action{position:relative}
+.inbox-action .dm-unread-dot{width:8px;height:8px;flex:0 0 8px}
+.xp-instagram-featured,.public-featured-badges{margin:0 0 14px;padding:15px;border:1px solid #e0eadf;border-radius:19px;background:#fff;box-shadow:0 7px 22px #244b3508}
+.xp-instagram-featured .xp-section-head,.public-featured-head{margin-bottom:10px}
+.xp-instagram-featured h3,.public-featured-head h2{font-size:15px;margin:3px 0 0;color:#214b32}
+.xp-instagram-featured .xp-featured-slots{margin-top:10px}
+.xp-featured-slot .leaf-badge-wrap{width:48px;height:48px}
+.public-profile-page{width:min(100%,620px);margin:0 auto;padding:12px 14px 100px}
+.public-profile-back{margin:2px 0 12px}
+.public-profile-content{display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 18px 19px}
+.public-profile-banner{height:132px}
+.public-avatar-stage{width:84px!important;height:84px!important;margin:-43px auto 0!important;position:relative!important;display:grid!important;place-items:center!important;border-radius:50%!important;overflow:visible!important;z-index:2!important}
+.public-avatar-stage:before,.public-avatar-stage:after{content:none!important;display:none!important}
+.public-avatar-stage .avatar-with-frame{width:84px!important;height:84px!important;min-width:84px!important;min-height:84px!important;max-width:84px!important;max-height:84px!important;flex:0 0 84px!important}
+.public-profile-content h1{font-size:24px;margin:9px 0 2px}
+.public-profile-stats{margin:13px 0}
+.public-badge-grid{margin-top:12px}
+.public-badge-card{padding:11px 6px 10px;gap:6px}
+.public-badge-card .leaf-badge-wrap{width:54px;height:54px}
+.public-badge-ribbon{display:none!important}
+.public-badge-card small{display:none!important}
+.public-profile-actions{grid-template-columns:repeat(2,minmax(0,1fr));margin:14px 0 0}
+.public-profile-actions.own-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+.public-account-age{display:none!important}
+.profile-card-theme-mint_dew .xp-profile-main,.profile-card-theme-mint_dew .public-profile-content{background:linear-gradient(180deg,#effaf5,#fff 45%)}
+.profile-card-theme-sunset_gold .xp-profile-main,.profile-card-theme-sunset_gold .public-profile-content{background:linear-gradient(180deg,#fff8e9,#fff 45%)}
+.profile-card-theme-emerald_night .xp-profile-main,.profile-card-theme-emerald_night .public-profile-content{background:linear-gradient(180deg,#eaf7ed,#f7fbf8 45%)}
+.profile-card-theme-diamond_mint_cyan .xp-profile-main,.profile-card-theme-diamond_mint_cyan .public-profile-content{background:linear-gradient(180deg,#e9f9fb,#fff 45%)}
+/* Premium display-name styles */
+.name-style-classic_forest{color:#17452d!important}
+.name-style-silver_shimmer{background:linear-gradient(100deg,#64748b,#e2e8f0,#64748b);background-size:180% auto;background-clip:text;-webkit-background-clip:text;color:transparent!important}
+.name-style-royal_gold{background:linear-gradient(100deg,#966513,#f6d879,#b7791f);background-size:180% auto;background-clip:text;-webkit-background-clip:text;color:transparent!important}
+.name-style-diamond_king{background:linear-gradient(100deg,#526d82 0%,#d9f6ff 22%,#ffffff 38%,#8bb8d1 55%,#eafcff 72%,#526d82 100%);background-size:220% auto;background-clip:text;-webkit-background-clip:text;color:transparent!important;text-shadow:0 1px 12px #9bdcf755,0 0 2px #dffaff}
+.name-style-emerald_legend{background:linear-gradient(100deg,#166534,#a3e635,#168653,#d9f99d);background-size:220% auto;background-clip:text;-webkit-background-clip:text;color:transparent!important;animation:leafNameShimmer 4s linear infinite}
+@keyframes leafNameShimmer{to{background-position:220% center}}
+/* Visual grid controls */
+.xp-customise-modal{max-height:90vh;overflow:auto}
+.cosmetic-section{margin:15px 0;padding-top:13px;border-top:1px solid #edf1eb}
+.cosmetic-section-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px}
+.cosmetic-section-head b{font-size:12px;color:#234b34}
+.cosmetic-section-head small{font-size:9px;color:#89978c;text-align:right}
+.cosmetic-avatar-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.cosmetic-frame-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.cosmetic-theme-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cosmetic-banner-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cosmetic-name-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cosmetic-tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:70px;padding:8px 4px;border:1px solid #e1eae0;border-radius:13px;background:#fff;text-align:center;cursor:pointer}
+.cosmetic-tile input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}
+.cosmetic-tile.selected,.cosmetic-tile:has(input:checked){border-color:#39834d;background:#f0f8ee;box-shadow:0 0 0 2px #39834d22}
+.cosmetic-tile.locked{opacity:.72;background:#f5f6f3}
+.cosmetic-tile>b{font-size:9px;line-height:1.25;color:#405a47}
+.cosmetic-visual{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#f1f7ee;font-size:23px}
+.cosmetic-avatar-grid .cosmetic-visual{width:38px;height:38px}
+.cosmetic-lock{position:absolute;right:-5px;bottom:-3px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:#56645a;color:#fff;font-size:10px;font-style:normal;border:2px solid #fff}
+.cosmetic-frame-avatar{width:40px!important;height:40px!important;min-width:40px!important;min-height:40px!important;max-width:40px!important;max-height:40px!important;flex:0 0 40px!important;border-radius:50%!important;overflow:hidden!important}
+.cosmetic-frame-avatar .avatar-face{font-size:21px!important}
+.theme-swatch,.banner-swatch{display:block;width:100%;height:34px;border-radius:9px;background:linear-gradient(135deg,#f0f8ef,#a8d6a2)}
+.theme-swatch.theme-mint_dew{background:linear-gradient(135deg,#e7f8f2,#67b99d)}
+.theme-swatch.theme-sunset_gold{background:linear-gradient(135deg,#fff4df,#d7a34b)}
+.theme-swatch.theme-emerald_night{background:linear-gradient(135deg,#e3f4e8,#124c37)}
+.cosmetic-theme-grid .cosmetic-visual,.cosmetic-banner-grid .cosmetic-visual{width:100%;height:36px;border-radius:9px}
+.banner-swatch.banner-soft_mint_wave{background:linear-gradient(125deg,#e5f5dc,#6ea97a)}
+.banner-swatch.banner-emerald_forest{background:linear-gradient(125deg,#0c4a32,#92c94d)}
+.banner-swatch.banner-royal_gold_dusk{background:linear-gradient(125deg,#6e3f1b,#f2d88c)}
+.banner-swatch.banner-midnight_aura{background:linear-gradient(125deg,#17233d,#6c8fa7)}
+.cosmetic-name-grid .cosmetic-visual{width:100%;height:35px;border-radius:9px;background:#f8faf8;font-weight:900;font-size:15px}
+.cosmetic-name-grid .cosmetic-visual .name-style-silver_shimmer,.cosmetic-name-grid .cosmetic-visual .name-style-royal_gold,.cosmetic-name-grid .cosmetic-visual .name-style-diamond_king,.cosmetic-name-grid .cosmetic-visual .name-style-emerald_legend{font-weight:950}
+.xp-live-preview{position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;gap:4px;padding:0 12px 14px!important;margin-bottom:12px;border-radius:18px;background:#f6faf4;border:1px solid #dce9dc}
+.xp-preview-banner{height:64px;width:calc(100% + 24px);margin:0 -12px -27px;flex:0 0 64px}
+.xp-preview-avatar{position:relative;z-index:2;width:54px!important;height:54px!important;min-width:54px!important;min-height:54px!important;border-radius:50%!important;overflow:hidden!important}
+.xp-live-preview #xp-preview-name{font-size:15px;margin-top:4px}
+.xp-live-preview.profile-card-theme-classic_white_lime{background:linear-gradient(135deg,#f0f8ef,#fff)!important}
+.xp-live-preview.profile-card-theme-mint_dew{background:linear-gradient(135deg,#e7f8f2,#fff)!important}
+.xp-live-preview.profile-card-theme-sunset_gold{background:linear-gradient(135deg,#fff4df,#fff)!important}
+.xp-live-preview.profile-card-theme-emerald_night{background:linear-gradient(135deg,#e3f4e8,#f7fbf8)!important}
+.xp-preview-avatar.sprite-frame .avatar-face{width:64%!important;height:64%!important;border-radius:50%!important;overflow:hidden!important;background:#f1f7ee!important;display:grid!important;place-items:center!important;font-size:20px!important;line-height:1!important}
+.cosmetic-feature-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px 0 12px}
+.cosmetic-feature-slot{min-height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:7px 3px;border:1px dashed #cbd9ca;border-radius:12px;background:#fbfdfb;text-align:center}
+.cosmetic-feature-slot .leaf-badge-wrap{width:34px;height:34px}
+.cosmetic-feature-slot>b{font-size:8px;color:#46614b;line-height:1.2}
+.cosmetic-feature-slot>small{font-size:8px;color:#9aa89c}
+.cosmetic-empty-slot{font-size:19px;color:#a4b4a6}
+.xp-feature-picker label{display:flex;align-items:center;justify-content:flex-start;gap:8px;text-align:left;min-width:0}
+.xp-feature-picker label .leaf-badge-wrap{width:36px;height:36px;flex:0 0 36px}
+.xp-feature-picker label span:last-child{font-size:10px;text-transform:none;line-height:1.2}
+.deletion-reason-options{display:flex;flex-direction:column;align-items:stretch;gap:9px;margin-top:8px}
+.deletion-request-form .deletion-reason-row,#deletion-request-form .field .deletion-reason-options>label,
+#deletion-request-form .field>div[style*="display:grid"]>label{
+ display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;gap:12px!important;
+ width:100%!important;box-sizing:border-box!important;text-align:left!important;padding:11px 12px!important;
+}
+#deletion-request-form input[type="radio"]{width:18px!important;height:18px!important;flex:0 0 18px!important;margin:0!important;align-self:center!important;accent-color:#287746}
+#deletion-request-form .field>div[style*="display:grid"]>label span{flex:1;text-align:left!important}
+@media(max-width:390px){
+ .xp-profile-cover,.public-profile-banner{height:116px}
+ .xp-instagram-metrics,.public-profile-stats{padding:11px 1px}
+ .xp-instagram-metrics b,.public-profile-stats b{font-size:14px}
+ .xp-instagram-metrics small,.public-profile-stats small{font-size:8px}
+ .xp-instagram-actions .btn,.public-profile-actions .btn{font-size:9px;padding:7px 3px}
+ .cosmetic-avatar-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .cosmetic-frame-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+/* Six tiered profile header banners */
+.banner-mint_breeze{background:radial-gradient(ellipse at 18% 15%,#f8fff0dd 0 10%,transparent 42%),linear-gradient(125deg,#dff5c9 0%,#a6d98b 48%,#277b50 100%)}
+.banner-cyber_emerald_matrix{background-color:#041b17;background-image:linear-gradient(#1de08a30 1px,transparent 1px),linear-gradient(90deg,#1de08a30 1px,transparent 1px),radial-gradient(ellipse at 80% 20%,#00ff9b77,transparent 42%),linear-gradient(125deg,#03110f,#07543b 62%,#061c17);background-size:18px 18px,18px 18px,auto,auto}
+.banner-cyber_emerald_matrix:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,transparent 0 16px,#49ffc01a 17px 18px);box-shadow:inset 0 0 38px #00e68a66}
+.banner-royal_gold_nebula{background:radial-gradient(ellipse at 22% 80%,#ffe8a988,transparent 45%),radial-gradient(ellipse at 82% 12%,#f6b94288,transparent 42%),linear-gradient(125deg,#39200f,#98601e 52%,#e7b64d)}
+.banner-diamond_prism_aurora{background:linear-gradient(125deg,#092f46,#4b6f9d 35%,#8c70b8 62%,#d5f9ff);position:relative}
+.banner-diamond_prism_aurora:after{content:"";position:absolute;inset:-35% -10%;background:repeating-linear-gradient(115deg,transparent 0 18px,#d9fbff77 19px 22px,transparent 23px 42px);transform:skewX(-16deg);filter:drop-shadow(0 0 8px #a7f4ff)}
+.banner-obsidian_dragon_fire{background:radial-gradient(ellipse at 70% 85%,#08d88988,transparent 38%),radial-gradient(ellipse at 30% 15%,#dca52d77,transparent 40%),linear-gradient(125deg,#080e0c,#172b23 52%,#06140f)}
+.banner-obsidian_dragon_fire:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(155deg,transparent 0 22px,#00e69b22 23px 25px,transparent 26px 44px);box-shadow:inset 0 0 40px #d7a63c55}
+.banner-sovereign_crown_velvet{background:radial-gradient(ellipse at 50% -15%,#f7d77799,transparent 48%),repeating-linear-gradient(45deg,#0c3a29 0 12px,#14583b 13px 24px);position:relative}
+.banner-sovereign_crown_velvet:after{content:"♛";position:absolute;inset:0;display:grid;place-items:center;color:#e8c66e88;font-size:84px;text-shadow:0 0 22px #e6c45b77}
+.banner-swatch.banner-mint_breeze{background:linear-gradient(125deg,#dff5c9,#277b50)}
+.banner-swatch.banner-cyber_emerald_matrix{background:linear-gradient(125deg,#03110f,#00b878)}
+.banner-swatch.banner-royal_gold_nebula{background:linear-gradient(125deg,#39200f,#e7b64d)}
+.banner-swatch.banner-diamond_prism_aurora{background:linear-gradient(125deg,#092f46,#8c70b8,#d5f9ff)}
+.banner-swatch.banner-obsidian_dragon_fire{background:linear-gradient(125deg,#080e0c,#087c56,#c99a32)}
+.banner-swatch.banner-sovereign_crown_velvet{background:repeating-linear-gradient(45deg,#0c3a29 0 8px,#bd9b4a 9px 10px,#14583b 11px 20px)}
+/* Three new premium photographic profile covers. */
+.banner-obsidian_emerald{background:linear-gradient(125deg,#071b16,#07533e)}
+.banner-diamond_aurora{background:linear-gradient(125deg,#092f46,#4b6f9d,#d5f9ff)}
+.banner-royal_velvet{background:linear-gradient(125deg,#241327,#59344f,#c49a64)}
+.profile-banner-image{position:absolute!important;inset:0!important;display:block!important;width:100%!important;height:100%!important;max-width:none!important;object-fit:cover!important;object-position:center!important;z-index:0!important;pointer-events:none!important}
+.banner-swatch{position:relative;overflow:hidden}
+.xp-profile-cover,.public-profile-banner,.xp-preview-banner{position:relative;overflow:hidden}
+/* Five new tier themes: distinct palettes across swatches, preview and profile cards. */
+.theme-swatch.theme-ocean_sapphire{background:linear-gradient(135deg,#e2f1ff,#1463a5)}
+.theme-swatch.theme-rose_quartz{background:linear-gradient(135deg,#fce8ef,#b85d78)}
+.theme-swatch.theme-violet_dusk{background:linear-gradient(135deg,#f1eafe,#7040b8)}
+.theme-swatch.theme-crimson_flare{background:linear-gradient(135deg,#fde8e9,#b8323e)}
+.theme-swatch.theme-graphite_aurora{background:linear-gradient(135deg,#e8edf4,#1f2937)}
+.xp-live-preview.profile-card-theme-ocean_sapphire,.xp-instagram-profile.profile-card-theme-ocean_sapphire,.public-profile-card.profile-card-theme-ocean_sapphire{background:linear-gradient(145deg,#e2f1ff,#f5faff)!important;border-color:#77b7e8!important;color:#163b5c!important}
+.xp-live-preview.profile-card-theme-rose_quartz,.xp-instagram-profile.profile-card-theme-rose_quartz,.public-profile-card.profile-card-theme-rose_quartz{background:linear-gradient(145deg,#fce8ef,#fff7fa)!important;border-color:#d99aaf!important;color:#552b3c!important}
+.xp-live-preview.profile-card-theme-violet_dusk,.xp-instagram-profile.profile-card-theme-violet_dusk,.public-profile-card.profile-card-theme-violet_dusk{background:linear-gradient(145deg,#f1eafe,#faf8ff)!important;border-color:#a78bfa!important;color:#2f2050!important}
+.xp-live-preview.profile-card-theme-crimson_flare,.xp-instagram-profile.profile-card-theme-crimson_flare,.public-profile-card.profile-card-theme-crimson_flare{background:linear-gradient(145deg,#fde8e9,#fff7f6)!important;border-color:#e17a82!important;color:#521f27!important}
+.xp-live-preview.profile-card-theme-graphite_aurora,.xp-instagram-profile.profile-card-theme-graphite_aurora,.public-profile-card.profile-card-theme-graphite_aurora{background:linear-gradient(145deg,#e8edf4,#f8fafc)!important;border-color:#94a3b8!important;color:#1f2937!important}
+.profile-card-theme-ocean_sapphire .xp-profile-main,.profile-card-theme-ocean_sapphire .public-profile-content{background:linear-gradient(180deg,#e2f1ff,#fff 60%);color:#163b5c}
+.profile-card-theme-rose_quartz .xp-profile-main,.profile-card-theme-rose_quartz .public-profile-content{background:linear-gradient(180deg,#fce8ef,#fff 60%);color:#552b3c}
+.profile-card-theme-violet_dusk .xp-profile-main,.profile-card-theme-violet_dusk .public-profile-content{background:linear-gradient(180deg,#f1eafe,#fff 60%);color:#2f2050}
+.profile-card-theme-crimson_flare .xp-profile-main,.profile-card-theme-crimson_flare .public-profile-content{background:linear-gradient(180deg,#fde8e9,#fff 60%);color:#521f27}
+.profile-card-theme-graphite_aurora .xp-profile-main,.profile-card-theme-graphite_aurora .public-profile-content{background:linear-gradient(180deg,#e8edf4,#fff 60%);color:#1f2937}
