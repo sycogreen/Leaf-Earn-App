@@ -23,6 +23,12 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Create Deterministic Debug Keystore
+        run: |
+          mkdir -p ~/.android
+          keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -startdate "2026/01/01 00:00:00" -dname "CN=LeafEarnDebug,O=LeafEarn,C=IN"
+          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:"
+
       - name: Install Capacitor, Generate Icons & Sync
         run: |
           npm install
@@ -36,6 +42,7 @@ jobs:
             npx capacitor-assets generate --android
           fi
           sed -i "s/ext {/ext {\n    rgcfaIncludeGoogle = true\n    androidxCredentialsVersion = '1.3.0'/" android/variables.gradle
+          sed -i 's|</resources>|    <string name="default_web_client_id" translatable="false">117015815121-2oc9qn3qb3o4r19qvi2ffr0pm1gq7503.apps.googleusercontent.com</string>\n</resources>|' android/app/src/main/res/values/strings.xml
           npx cap sync android
 
       - name: Build Debug APK
@@ -44,7 +51,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Print APK SHA-1 Fingerprint
+      - name: Print Final APK SHA-1
         run: |
           keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -E "SHA1:|SHA256:"
 
