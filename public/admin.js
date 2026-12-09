@@ -20,6 +20,11 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const num = v => Number(v || 0).toLocaleString("en-IN");
 const date = v => v ? new Date(v).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 const dateIST = v => v ? new Date(v).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true }) : "—";
+const parseCoinNum = v => {
+  const n = Number(String(v ?? "0").replace(/'/g, "").replace(/,/g, "").trim());
+  return Number.isFinite(n) ? n : 0;
+};
+const safeDocId = v => String(v ?? "").trim().replace(/[\/.#$\[\]]+/g, "_") || ("doc_" + Math.random().toString(36).slice(2, 10));
 
 function message(t, success = false) {
   const el = document.querySelector(".toast");
@@ -297,6 +302,22 @@ function parseCsvRows(text) {
   });
 }
 
+async function commitOpsInChunks(fb, ops) {
+  const chunkSize = 400;
+  for (let i = 0; i < ops.length; i += chunkSize) {
+    const slice = ops.slice(i, i + chunkSize);
+    if (typeof fb.writeBatch === "function") {
+      const batch = fb.writeBatch(fb.db);
+      slice.forEach(fn => batch.set(fn.ref, fn.data, { merge: true }));
+      await batch.commit();
+    } else {
+      for (const fn of slice) {
+        await fb.setDoc(fn.ref, fn.data, { merge: true });
+      }
+    }
+  }
+}
+
 async function importHatchableCsv(file) {
   if (!file) return;
   try {
@@ -305,60 +326,81 @@ async function importHatchableCsv(file) {
     const records = parseCsvRows(text);
     if (!records.length) { message("CSV file is empty or unreadable."); return; }
 
-    let importedUsers = 0, importedTxns = 0;
+    message("Importing users & all transactions…", true);
     const userMapByEmail = new Map();
-    state.data.users.forEach(u => { if (u.email) userMapByEmail.set(u.email.toLowerCase(), u); });
+    state.data.users.forEach(u => { if (u.email) userMapByEmail.set(u.email.toLowerCase(), u.user_id); });
+
+    const userStats = new Map();
+    const txnOps = [];
 
     for (const r of records) {
       const email = String(r.email || r["user email"] || "").trim().toLowerCase();
-      const rawUser = String(r.username || r.user || r.name || "").trim();
+      const rawUser = String(r.user || r.username || r.name || "").trim();
+      const rawUid = String(r["user id"] || r.uid || "").replace(/^'+/, "").trim();
       const username = rawUser.startsWith("@") ? rawUser : "@" + (rawUser || email.split("@")[0] || "leaf_user").replace(/[^a-zA-Z0-9_]/g, "");
       const displayName = String(r.name || r["display name"] || rawUser.replace(/^@/, "") || email.split("@")[0] || "Leaf User").trim();
-      const txnAmount = Number(r.coins || r.amount || 0);
-      const txnActivity = String(r.activity || r.type || r.title || "").trim();
+      const activityType = String(r["activity type"] || r.activity || r.type || r.title || "Coin activity").trim();
+      const coinDelta = parseCoinNum(r.coins ?? r.amount ?? 0);
+      const status = String(r.status || "completed").trim() || "completed";
+      const createdAt = String(r["utc timestamp"] || r["date & time (ist)"] || new Date().toISOString()).trim();
+      const rawTxnId = String(r["transaction id"] || r.txn_id || r.reference || "").replace(/^'+/, "").trim();
+      const txDocId = safeDocId(rawTxnId || `${email}_${createdAt}_${coinDelta}`);
 
-      let targetUid = "";
-      if (email && userMapByEmail.has(email)) {
-        targetUid = userMapByEmail.get(email).user_id;
-      } else if (email) {
-        const bal = Number(r["available coins"] || r.balance || 0);
-        const life = Number(r["lifetime earned"] || r.lifetime || Math.max(0, bal));
-        if (bal <= 0 && life <= 0 && !txnActivity) continue;
-        targetUid = "migrated_" + email.replace(/[^a-z0-9]/g, "_");
-        const streak = Number(r.streak || 0);
-        const refCode = String(r["referral code"] || r.referral_code || ("LEAF" + Math.random().toString(36).slice(2, 7).toUpperCase())).toUpperCase();
-        await fb.setDoc(fb.doc(fb.db, "users", targetUid), {
+      if (!email && !rawUid) continue;
+      const targetUid = (email && userMapByEmail.get(email)) || ("migrated_" + safeDocId(email || rawUid));
+      if (email) userMapByEmail.set(email, targetUid);
+
+      if (!userStats.has(targetUid)) {
+        userStats.set(targetUid, {
           email,
           name: displayName,
           username,
-          coins: bal,
-          lifetime_earned: life,
-          xp: Number(r.xp || life),
-          streak,
-          referral_code: refCode,
-          is_verified_creator: String(r.verified || r.is_verified_creator || "").toLowerCase() === "true",
-          account_status: "active",
-          migrated_from_hatchable: true,
-          created_at: r["utc timestamp"] || r.joined || new Date().toISOString()
-        }, { merge: true });
-        userMapByEmail.set(email, { user_id: targetUid, email });
-        importedUsers++;
+          netCoins: 0,
+          posCoins: 0,
+          createdAt
+        });
       }
+      const st = userStats.get(targetUid);
+      st.netCoins += coinDelta;
+      if (coinDelta > 0) st.posCoins += coinDelta;
+      if (createdAt && createdAt < st.createdAt) st.createdAt = createdAt;
 
-      if (targetUid && txnActivity && !Number.isNaN(txnAmount) && txnAmount !== 0) {
-        const txnId = String(r["transaction id"] || r.txn_id || ("mig_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7)));
-        await fb.setDoc(fb.doc(fb.db, "users", targetUid, "transactions", txnId), {
-          title: txnActivity,
-          amount: txnAmount,
-          status: String(r.status || "completed"),
-          created_at: r["utc timestamp"] || new Date().toISOString()
-        }, { merge: true });
-        importedTxns++;
-      }
+      txnOps.push({
+        ref: fb.doc(fb.db, "users", targetUid, "transactions", txDocId),
+        data: {
+          title: activityType,
+          activity_type: activityType,
+          amount: coinDelta,
+          status,
+          source: String(r.source || "hatchable_csv").trim(),
+          reference: String(r.reference || rawTxnId).replace(/^'+/, "").trim(),
+          created_at: createdAt
+        }
+      });
     }
 
-    await logAudit(fb, "bulk_csv_migration", "system", file.name, { importedUsers, importedTxns });
-    message(`Migration complete! ${importedUsers} users & ${importedTxns} history records imported.`, true);
+    const userOps = [];
+    for (const [uid, st] of userStats.entries()) {
+      userOps.push({
+        ref: fb.doc(fb.db, "users", uid),
+        data: {
+          email: st.email,
+          name: st.name,
+          username: st.username,
+          coins: st.netCoins,
+          lifetime_earned: Math.max(st.netCoins, st.posCoins),
+          xp: Math.max(st.netCoins, st.posCoins),
+          account_status: "active",
+          migrated_from_hatchable: true,
+          created_at: st.createdAt
+        }
+      });
+    }
+
+    await commitOpsInChunks(fb, userOps);
+    await commitOpsInChunks(fb, txnOps);
+    await logAudit(fb, "bulk_csv_migration", "system", file.name, { users: userOps.length, transactions: txnOps.length });
+    message(`Imported ${userOps.length} users & ${txnOps.length} transactions!`, true);
     await load();
   } catch (err) {
     message("CSV Import Error: " + (err.message || "Failed"));
