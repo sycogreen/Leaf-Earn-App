@@ -28,7 +28,7 @@ function message(t, success = false) {
   n.className = "toast" + (success ? " toast-success" : "");
   n.textContent = t;
   document.body.append(n);
-  setTimeout(() => n.remove(), 3200);
+  setTimeout(() => n.remove(), 3400);
 }
 
 function getFb() {
@@ -40,6 +40,20 @@ function getFb() {
       else if (++tries > 45) { clearInterval(t); reject(new Error("Firebase SDK failed to load.")); }
     }, 100);
   });
+}
+
+async function notifyUser(fb, uid, title, body, screen = "home", code = "") {
+  if (!uid) return;
+  try {
+    await fb.addDoc(fb.collection(fb.db, "users", uid, "notifications"), {
+      title,
+      body,
+      screen,
+      code,
+      is_read: false,
+      created_at: new Date().toISOString()
+    });
+  } catch (e) {}
 }
 
 function showGate(note = "Sign in with your authorized Leaf Earn administrator Google account.") {
@@ -129,6 +143,8 @@ async function load() {
       balance: Number(u.coins || 0),
       coins: Number(u.coins || 0),
       lifetime_earned: Number(u.lifetime_earned || 0),
+      streak: Number(u.streak || 0),
+      xp: Number(u.xp || u.lifetime_earned || 0),
       account_status: u.account_status || "active",
       is_verified_creator: u.is_verified_creator === true,
       recent_referrals_7d: Number(u.recent_referrals_7d || 0),
@@ -246,6 +262,187 @@ async function logAudit(fb, action, targetType, targetId, details = {}) {
       created_at: new Date().toISOString()
     });
   } catch (e) {}
+}
+
+/* CSV Parser & 2-Way Bulk Migration Engine (Users + Transaction History + Admin Data) */
+function parseCsvRows(text) {
+  const rows = [];
+  let row = [], cell = "", inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i], next = text[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') { cell += '"'; i++; }
+      else if (ch === '"') inQuotes = false;
+      else cell += ch;
+    } else {
+      if (ch === '"') inQuotes = true;
+      else if (ch === ",") { row.push(cell.trim()); cell = ""; }
+      else if (ch === "\n" || (ch === "\r" && next === "\n")) {
+        if (ch === "\r") i++;
+        row.push(cell.trim());
+        if (row.some(x => x !== "")) rows.push(row);
+        row = []; cell = "";
+      } else if (ch !== "\r") cell += ch;
+    }
+  }
+  if (cell !== "" || row.length) { row.push(cell.trim()); rows.push(row); }
+  if (rows.length < 2) return [];
+  const headers = rows[0].map(h => h.replace(/^\uFEFF/, "").toLowerCase().trim());
+  return rows.slice(1).map(r => {
+    const obj = {};
+    headers.forEach((h, idx) => { obj[h] = r[idx] ?? ""; });
+    return obj;
+  });
+}
+
+async function importHatchableCsv(file) {
+  if (!file) return;
+  try {
+    const fb = await getFb();
+    const text = await file.text();
+    const records = parseCsvRows(text);
+    if (!records.length) { message("CSV file is empty or unreadable."); return; }
+
+    let importedUsers = 0, importedTxns = 0;
+    const userMapByEmail = new Map();
+    state.data.users.forEach(u => { if (u.email) userMapByEmail.set(u.email.toLowerCase(), u); });
+
+    for (const r of records) {
+      const email = String(r.email || r["user email"] || "").trim().toLowerCase();
+      const rawUser = String(r.username || r.user || r.name || "").trim();
+      const username = rawUser.startsWith("@") ? rawUser : "@" + (rawUser || email.split("@")[0] || "leaf_user").replace(/[^a-zA-Z0-9_]/g, "");
+      const displayName = String(r.name || r["display name"] || rawUser.replace(/^@/, "") || email.split("@")[0] || "Leaf User").trim();
+      const txnAmount = Number(r.coins || r.amount || 0);
+      const txnActivity = String(r.activity || r.type || r.title || "").trim();
+
+      let targetUid = "";
+      if (email && userMapByEmail.has(email)) {
+        targetUid = userMapByEmail.get(email).user_id;
+      } else if (email) {
+        targetUid = "migrated_" + email.replace(/[^a-z0-9]/g, "_");
+        const bal = Number(r["available coins"] || r.balance || 0);
+        const life = Number(r["lifetime earned"] || r.lifetime || Math.max(0, bal));
+        const streak = Number(r.streak || 0);
+        const refCode = String(r["referral code"] || r.referral_code || ("LEAF" + Math.random().toString(36).slice(2, 7).toUpperCase())).toUpperCase();
+        await fb.setDoc(fb.doc(fb.db, "users", targetUid), {
+          email,
+          name: displayName,
+          username,
+          coins: bal,
+          lifetime_earned: life,
+          xp: Number(r.xp || life),
+          streak,
+          referral_code: refCode,
+          is_verified_creator: String(r.verified || r.is_verified_creator || "").toLowerCase() === "true",
+          account_status: "active",
+          migrated_from_hatchable: true,
+          created_at: r["utc timestamp"] || r.joined || new Date().toISOString()
+        }, { merge: true });
+        userMapByEmail.set(email, { user_id: targetUid, email });
+        importedUsers++;
+      }
+
+      if (targetUid && txnActivity && !Number.isNaN(txnAmount) && txnAmount !== 0) {
+        const txnId = String(r["transaction id"] || r.txn_id || ("mig_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7)));
+        await fb.setDoc(fb.doc(fb.db, "users", targetUid, "transactions", txnId), {
+          title: txnActivity,
+          amount: txnAmount,
+          status: String(r.status || "completed"),
+          created_at: r["utc timestamp"] || new Date().toISOString()
+        }, { merge: true });
+        importedTxns++;
+      }
+    }
+
+    await logAudit(fb, "bulk_csv_migration", "system", file.name, { importedUsers, importedTxns });
+    message(`Migration complete! ${importedUsers} users & ${importedTxns} history records imported.`, true);
+    await load();
+  } catch (err) {
+    message("CSV Import Error: " + (err.message || "Failed"));
+  }
+}
+
+async function importAdminSnapshotJson(file) {
+  if (!file) return;
+  try {
+    const fb = await getFb();
+    const data = JSON.parse(await file.text());
+    let count = 0;
+
+    if (Array.isArray(data.packages)) {
+      for (const p of data.packages) {
+        const id = String(p.id || Date.now() + count);
+        await fb.setDoc(fb.doc(fb.db, "packages", id), { ...p, id }, { merge: true });
+        count++;
+      }
+    }
+    if (Array.isArray(data.promo_codes)) {
+      for (const pc of data.promo_codes) {
+        const code = String(pc.code || pc.id || "").toUpperCase();
+        if (!code) continue;
+        await fb.setDoc(fb.doc(fb.db, "promo_codes", code), {
+          reward: Number(pc.coin_reward ?? pc.reward ?? 25),
+          max_uses: Number(pc.max_uses ?? 100),
+          current_uses: Number(pc.current_uses ?? 0),
+          expires_at: pc.expires_at || null,
+          active: pc.is_active !== false && pc.active !== false,
+          created_at: pc.created_at || new Date().toISOString()
+        }, { merge: true });
+        count++;
+      }
+    }
+    if (Array.isArray(data.tasks)) {
+      for (const t of data.tasks) {
+        const id = String(t.id || "task_" + Date.now() + "_" + count);
+        await fb.setDoc(fb.doc(fb.db, "tasks", id), { ...t, id }, { merge: true });
+        count++;
+      }
+    }
+    if (Array.isArray(data.redemptions)) {
+      for (const r of data.redemptions) {
+        const id = String(r.id || "red_" + Date.now() + "_" + count);
+        await fb.setDoc(fb.doc(fb.db, "redemptions", id), { ...r, id }, { merge: true });
+        count++;
+      }
+    }
+    if (Array.isArray(data.referrals)) {
+      for (const ref of data.referrals) {
+        const id = String(ref.id || "ref_" + Date.now() + "_" + count);
+        await fb.setDoc(fb.doc(fb.db, "referrals", id), { ...ref, id }, { merge: true });
+        count++;
+      }
+    }
+    if (data.settings && typeof data.settings === "object") {
+      for (const [k, v] of Object.entries(data.settings)) {
+        await fb.setDoc(fb.doc(fb.db, "settings", k), { value: v }, { merge: true });
+        count++;
+      }
+    }
+
+    await logAudit(fb, "admin_snapshot_import", "system", file.name, { count });
+    message(`Admin data imported (${count} items synced)!`, true);
+    await load();
+  } catch (err) {
+    message("JSON Import Error: " + (err.message || "Invalid JSON"));
+  }
+}
+
+function exportFullBackupJson() {
+  const backup = {
+    exported_at: new Date().toISOString(),
+    users: state.data.users,
+    packages: state.data.packages,
+    promo_codes: state.data.promo_codes,
+    tasks: state.data.tasks,
+    redemptions: state.data.redemptions,
+    referrals: state.data.referrals,
+    settings: state.data.settingsMap
+  };
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = `leaf-earn-full-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  message("Full backup JSON downloaded!", true);
 }
 
 async function compressImageToDataUrl(file, maxDim = 512) {
@@ -388,10 +585,23 @@ function dataIntegrity() {
   return `<section class="panel data-integrity-panel"><div class="screen-title"><h2>Data Integrity Audit</h2><p>Live cross-checks from Cloud Firestore collections.</p></div>${table(["Source", "Stored value", "What it means"], rows.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join(""))}</section>`;
 }
 
+function migrationPanel() {
+  return `<section class="panel" style="margin:16px 0;border:1.5px solid #bbf7d0;background:#f8fdf9">
+    <div class="screen-title"><h2>Hatchable Data Migration &amp; Backup</h2><p>Import all users + transaction history from Hatchable CSV, and sync full Admin Panel data (packages, promo codes, settings, redemptions) in one click.</p></div>
+    <div class="stats-grid">
+      <div class="field"><label>1. Import Hatchable Users &amp; History (CSV)</label><input id="hatchable-csv-file" type="file" accept=".csv,text/csv"><small>Supports Hatchable exported user/history CSV files.</small></div>
+      <div class="field"><label>2. Import Admin &amp; App Data (JSON)</label><input id="admin-json-file" type="file" accept=".json,application/json"><small>Restores packages, promo codes, tasks, redemptions &amp; settings.</small></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button type="button" class="btn btn-sm" data-admin="export-full-backup">Download Full Backup JSON</button>
+    </div>
+  </section>`;
+}
+
 function overview() {
   const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td>#${x.rank}</td><td>${esc(x.username)}</td><td>${num(x.coins)}</td></tr>`).join("");
   const contest = `<section class="panel contest-admin-panel"><div class="screen-title"><h2>Weekly Contest · Live Standings</h2><p>Current Sunday–Saturday contest · Qualified players (100+ coins)</p></div>${table(["Rank", "Participant", "Coins earned"], rows || '<tr><td colspan="3">No participants with 100+ coins yet.</td></tr>')}</section>`;
-  return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${contest}${dataIntegrity()}`;
+  return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${migrationPanel()}${contest}${dataIntegrity()}`;
 }
 
 function tasksV2() {
@@ -402,7 +612,7 @@ function tasksV2() {
     return `<tr><td>${x.thumbnail_url ? `<img src="${esc(x.thumbnail_url)}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:7px;vertical-align:middle;margin-right:7px">` : ""}<b>${esc(x.title)}</b><small style="display:block;color:var(--muted)">${esc(x.category)}</small></td><td>${num(x.reward_coins)}</td><td>${num(x.video_duration_seconds || 30)} sec</td><td><span class="tag ${x.active !== false && !archived ? "" : "neutral"}">${archived ? "Archived" : x.active !== false ? "Active" : "Inactive"}</span></td><td><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-line" data-admin="task-edit" data-id="${esc(x.id)}">Edit</button>${!archived ? `<button class="btn btn-sm btn-line" data-admin="task-toggle" data-id="${esc(x.id)}">${x.active !== false ? "Deactivate" : "Activate"}</button><button class="btn btn-sm btn-danger" data-admin="task-delete" data-id="${esc(x.id)}">Delete</button>` : ""}</div></td></tr>`;
   }).join("");
 
-  const s = (state.data.submissions || []).map(x => `<tr><td>${esc(x.username || String(x.user_id || "").slice(0, 10))}</td><td>${esc(x.title)}</td><td>${num(x.reward_coins)}</td><td>${esc(x.proof_text || "—")}</td><td>${date(x.submitted_at)}</td><td>${x.status === "pending" ? `<button class="btn btn-sm" data-admin="task-review" data-id="${esc(x.id)}" data-status="approved">Approve</button> <button class="btn btn-sm btn-danger" data-admin="task-review" data-id="${esc(x.id)}" data-status="rejected">Reject</button>` : esc(x.status)}</td></tr>`).join("");
+  const s = (state.data.submissions || []).map(x => `<tr><td>${esc(x.username || String(x.user_id || "").slice(0, 10))}</td><td>${esc(x.title)}</td><td>${num(x.reward_coins)}</td><td>${esc(x.proof_text || "—")}</td><td>${date(x.submitted_at)}</td><td>${x.status === "pending" ? `<button class="btn btn-sm" data-admin="task-review" data-id="${esc(x.id)}" data-uid="${esc(x.user_id || x.uid || "")}" data-status="approved">Approve</button> <button class="btn btn-sm btn-danger" data-admin="task-review" data-id="${esc(x.id)}" data-uid="${esc(x.user_id || x.uid || "")}" data-status="rejected">Reject</button>` : esc(x.status)}</td></tr>`).join("");
 
   return `<div class="screen-title"><h1>Task &amp; offer management</h1><p>Create and maintain the active task catalogue. Task edits never rewrite historical submissions.</p></div>
   <section class="panel" style="margin-bottom:14px"><h3 id="task-form-heading">Create a task</h3>
@@ -436,9 +646,9 @@ function redemptions() {
     const gift = r.payment_method !== "upi", id = esc(r.id), status = esc(r.status);
     let action = "";
     if (!["completed", "rejected"].includes(r.status)) {
-      if (gift) action = `<form class="issue-code-form" data-request="${id}"><div class="field"><label>Redeem Code</label><input name="gift_card_code" maxlength="100" autocomplete="off" placeholder="Enter authorized Google Play code" required></div><button class="btn btn-sm">Approve &amp; Send Code</button></form>`;
-      else action = `<div class="field"><label>Transaction UTR / Reference Number</label><input id="utr-${id}" maxlength="100" placeholder="Enter actual bank UTR"></div><button class="btn btn-sm" data-admin="mark-paid" data-id="${id}">Mark Paid</button>`;
-      action += `<div class="redemption-admin-actions"><button class="btn btn-sm btn-line" data-admin="redemption-status" data-id="${id}" data-status="under_review">Move to Under Review</button><button class="btn btn-sm btn-danger" data-admin="redemption-status" data-id="${id}" data-status="rejected" data-uid="${esc(r.user_id)}" data-coins="${r.coin_cost}">Reject with Reason</button></div>`;
+      if (gift) action = `<form class="issue-code-form" data-request="${id}" data-uid="${esc(r.user_id)}" data-value="${r.gift_value_inr}"><div class="field"><label>Redeem Code</label><input name="gift_card_code" maxlength="100" autocomplete="off" placeholder="Enter authorized Google Play code" required></div><button class="btn btn-sm">Approve &amp; Send Code</button></form>`;
+      else action = `<div class="field"><label>Transaction UTR / Reference Number</label><input id="utr-${id}" maxlength="100" placeholder="Enter actual bank UTR"></div><button class="btn btn-sm" data-admin="mark-paid" data-id="${id}" data-uid="${esc(r.user_id)}" data-value="${r.gift_value_inr}">Mark Paid</button>`;
+      action += `<div class="redemption-admin-actions"><button class="btn btn-sm btn-line" data-admin="redemption-status" data-id="${id}" data-uid="${esc(r.user_id)}" data-status="under_review">Move to Under Review</button><button class="btn btn-sm btn-danger" data-admin="redemption-status" data-id="${id}" data-status="rejected" data-uid="${esc(r.user_id)}" data-coins="${r.coin_cost}">Reject with Reason</button></div>`;
     }
     const copy = r.upi_id ? `<button class="btn btn-sm btn-line" data-admin="copy-upi" data-upi="${esc(r.upi_id)}">Copy UPI ID</button>` : "";
     return `<article class="redemption-admin-card"><div class="redemption-admin-top"><div><b>${esc(r.username || "Leaf user")}</b><small>${esc(String(r.user_id).slice(0, 14))}… · ${date(r.created_at)}</small></div><span class="tag ${r.status === "rejected" ? "rejected" : r.status === "completed" ? "approved" : "pending"}">${status.replaceAll("_", " ")}</span></div><div class="redemption-admin-value"><div><small>${gift ? "Google Play Gift Card" : "UPI payout"}</small><strong>₹${num(r.gift_value_inr)}</strong></div><div><small>Coins held</small><strong>${num(r.coin_cost)}</strong></div></div><div class="redemption-admin-meta"><small>Request ID: ${id}</small>${r.upi_id ? `<small>UPI ID: <b>${esc(r.upi_id)}</b> ${copy}</small>` : ""}${r.fulfillment_reference ? `<small>Payment UTR / ref: ${esc(r.fulfillment_reference)}</small>` : ""}${r.admin_note ? `<small>Admin note: ${esc(r.admin_note)}</small>` : ""}${r.refunded_at ? `<small class="refund-label">Coins refunded · ${date(r.refunded_at)}</small>` : ""}</div>${r.gift_card_code ? `<div class="issued-code"><small>Code sent</small><b>${esc(r.gift_card_code)}</b></div>` : ""}${action ? `<div class="redemption-admin-actions">${action}</div>` : ""}</article>`;
@@ -450,9 +660,9 @@ function users() {
   const f = state.filter.toLowerCase();
   const verifiedUsers = state.data.users.filter(u => u.is_verified_creator === true);
   const visibleUsers = state.data.users.filter(u => (!state.verifiedOnly || u.is_verified_creator === true) && `${u.username} ${u.name} ${u.email} ${u.user_id} ${u.referral_code}`.toLowerCase().includes(f));
-  const rows = visibleUsers.map(u => `<tr><td><button type="button" class="btn btn-sm btn-line" data-copy-username="${esc("@" + String(u.username || "").replace(/^@+/, ""))}">${esc("@" + String(u.username || "").replace(/^@+/, ""))} ⧉</button> ${u.is_verified_creator ? '<span class="tag approved">✓ Verified Creator</span>' : ""}<small style="display:block;color:var(--muted)">${esc(u.email || "No email")}</small><small style="display:block;color:var(--muted)">Code: ${esc(u.referral_code || "—")}</small></td><td><b>${num(u.balance)}</b></td><td>${num(u.lifetime_earned)}</td><td><span class="tag ${u.account_status === "active" ? "" : "rejected"}">${esc(u.account_status)}</span></td><td>${num(u.recent_referrals_7d || 0)} referrals in 7 days</td><td>${date(u.created_at)}</td><td style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-soft" data-admin="view-history" data-user="${esc(u.user_id)}">View History</button> <button class="btn btn-sm btn-line" data-admin="creator-toggle" data-user="${esc(u.user_id)}" data-enabled="${!u.is_verified_creator}">${u.is_verified_creator ? "Revoke Creator" : "Grant Creator"}</button> <button class="btn btn-sm btn-soft" data-admin="adjust" data-user="${esc(u.user_id)}">Adjust coins</button> <button class="btn btn-sm btn-line" data-admin="status" data-user="${esc(u.user_id)}" data-status="${esc(u.account_status)}">${u.account_status === "active" ? "Suspend" : "Reactivate"}</button> ${u.account_status === "banned" ? "" : `<button class="btn btn-sm btn-danger" data-admin="ban" data-user="${esc(u.user_id)}">Ban</button>`}</td></tr>`).join("");
+  const rows = visibleUsers.map(u => `<tr><td><button type="button" class="btn btn-sm btn-line" data-copy-username="${esc("@" + String(u.username || "").replace(/^@+/, ""))}">${esc("@" + String(u.username || "").replace(/^@+/, ""))} ⧉</button> ${u.is_verified_creator ? '<span class="tag approved">✓ Verified Creator</span>' : ""}<small style="display:block;color:var(--muted)">${esc(u.email || "No email")}</small><small style="display:block;color:var(--muted)">Code: ${esc(u.referral_code || "—")}</small></td><td><b>${num(u.balance)}</b></td><td>${num(u.lifetime_earned)}</td><td><span class="tag ${u.account_status === "active" ? "" : "rejected"}">${esc(u.account_status)}</span></td><td>${num(u.recent_referrals_7d || 0)} referrals in 7 days</td><td>${date(u.created_at)}</td><td style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-soft" data-admin="view-history" data-user="${esc(u.user_id)}">View History</button> <button class="btn btn-sm btn-line" data-admin="creator-toggle" data-user="${esc(u.user_id)}" data-enabled="${!u.is_verified_creator}">${u.is_verified_creator ? "Revoke Creator" : "Grant Creator"}</button> <button class="btn btn-sm btn-soft" data-admin="secret-award" data-user="${esc(u.user_id)}">Award Secret Badge</button> <button class="btn btn-sm btn-soft" data-admin="adjust" data-user="${esc(u.user_id)}">Adjust coins</button> <button class="btn btn-sm btn-line" data-admin="status" data-user="${esc(u.user_id)}" data-status="${esc(u.account_status)}">${u.account_status === "active" ? "Suspend" : "Reactivate"}</button> ${u.account_status === "banned" ? "" : `<button class="btn btn-sm btn-danger" data-admin="ban" data-user="${esc(u.user_id)}">Ban</button>`}</td></tr>`).join("");
 
-  return `<div class="screen-title"><h1>User management</h1><p>Manage wallet coins, Verified Creator badges, and account statuses in Cloud Firestore.</p><button class="btn btn-soft" data-admin="all-user-history">View all users’ transaction history</button></div>
+  return `<div class="screen-title"><h1>User management</h1><p>Manage wallet coins, Verified Creator badges, Secret Badges, and account statuses in Cloud Firestore.</p><button class="btn btn-soft" data-admin="all-user-history">View all users’ transaction history</button></div>
   <section class="panel" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h3 style="margin:0">Verified Creators · ${num(verifiedUsers.length)}</h3></div><button type="button" class="btn ${state.verifiedOnly ? "" : "btn-line"}" data-verified-filter="true">${state.verifiedOnly ? "Show all users" : "Show verified only"}</button></div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${verifiedUsers.map(v => `<span class="tag approved">✓ ${esc(v.username || v.email || "User")}</span>`).join("") || '<span style="color:var(--muted)">No active Verified Creator badges.</span>'}</div></section>
   <section class="panel" style="margin-bottom:14px"><h3>Exclusive Creator Badge</h3><p>Grant or revoke the Verified Creator badge using exact @username or email address.</p><form id="creator-badge-form" style="display:flex;gap:8px;flex-wrap:wrap"><input name="username" type="text" placeholder="@username or email address" required style="flex:1;min-width:160px"><select name="enabled"><option value="true">Grant badge</option><option value="false">Revoke badge</option></select><button class="btn" type="submit">Apply</button></form></section>
   <div class="field"><label>Search users</label><input id="user-search" placeholder="Search username, email, user ID or referral code" value="${esc(state.filter)}"></div>
@@ -541,7 +751,7 @@ function referralTracking() {
 }
 
 function announcements() {
-  return `<div class="screen-title"><h1>Announcements</h1><p>Send an in-app message to all active users.</p></div><div class="panel"><form id="announce-form"><div class="field"><label>Title</label><input name="title" required maxlength="100"></div><div class="field"><label>Message</label><textarea name="body" rows="4" required maxlength="500"></textarea></div><button class="btn">Publish announcement</button></form></div>`;
+  return `<div class="screen-title"><h1>Announcements</h1><p>Send an in-app &amp; push-ready message to all active users.</p></div><div class="panel"><form id="announce-form"><div class="field"><label>Title</label><input name="title" required maxlength="100" placeholder="CPX Research Surveys Are Live!"></div><div class="field"><label>Message</label><textarea name="body" rows="4" required maxlength="500"></textarea></div><button class="btn">Publish announcement</button></form></div>`;
 }
 
 function cpxSurveyPanel() {
@@ -580,17 +790,17 @@ function featureSettings() {
 }
 
 function bugReports() {
-  const rows = (state.data.bug_reports || []).map(r => `<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><span class="tag ${r.status === "resolved" ? "approved" : "pending"}">${esc(r.status || "open")}</span><h3 style="margin:9px 0 4px">${esc(r.subject)}</h3><small style="color:var(--muted)">${esc(r.email)} · ${date(r.created_at)}</small></div>${r.status !== "resolved" ? `<button class="btn btn-sm" data-admin="bug-report-resolve" data-id="${esc(r.id)}">Mark Resolved</button>` : ""}</div><p style="margin-top:12px">${esc(r.description)}</p></article>`).join("");
+  const rows = (state.data.bug_reports || []).map(r => `<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><span class="tag ${r.status === "resolved" ? "approved" : "pending"}">${esc(r.status || "open")}</span><h3 style="margin:9px 0 4px">${esc(r.subject)}</h3><small style="color:var(--muted)">${esc(r.email)} · ${date(r.created_at)}</small></div>${r.status !== "resolved" ? `<button class="btn btn-sm" data-admin="bug-report-resolve" data-id="${esc(r.id)}" data-uid="${esc(r.uid || "")}">Mark Resolved</button>` : ""}</div><p style="margin-top:12px">${esc(r.description)}</p></article>`).join("");
   return `<div class="screen-title"><h1>Bug Reports</h1><p>User-submitted problem reports. Review each issue and mark it resolved when handled.</p></div>${rows || '<div class="panel"><div class="empty">No problem reports have been submitted.</div></div>'}`;
 }
 
 function messageReports() {
-  const rows = (state.data.message_reports || []).map(r => `<article class="panel" style="margin:0 0 12px"><h3>${esc(r.reason || "Report")}</h3><p>${esc(r.details || "")}</p></article>`).join("");
+  const rows = (state.data.message_reports || []).map(r => `<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;gap:12px"><div><h3>${esc(r.reason || "Report")}</h3><p>${esc(r.details || "")}</p></div>${r.status !== "resolved" ? `<button class="btn btn-sm" data-admin="msg-report-resolve" data-id="${esc(r.id)}" data-uid="${esc(r.uid || "")}">Mark Resolved</button>` : ""}</div></article>`).join("");
   return `<div class="screen-title"><h1>Chat Safety Reports</h1><p>Review user-submitted reports of spam, harassment, scams and other direct-message concerns.</p></div>${rows || '<div class="panel"><div class="empty">No chat safety reports yet.</div></div>'}`;
 }
 
 function suggestions() {
-  const rows = (state.data.suggestions || []).map(s => `<article class="panel" style="margin:0 0 12px"><span class="tag pending">${esc(s.status || "submitted")}</span><h3 style="margin:8px 0 4px">${esc(s.title)}</h3><small style="color:var(--muted)">${esc(s.email)} · ${date(s.created_at)}</small><p style="margin-top:10px">${esc(s.description)}</p></article>`).join("");
+  const rows = (state.data.suggestions || []).map(s => `<article class="panel" style="margin:0 0 12px"><div style="display:flex;justify-content:space-between;gap:12px"><div><span class="tag ${s.status === "implemented" ? "approved" : "pending"}">${esc(s.status || "submitted")}</span><h3 style="margin:8px 0 4px">${esc(s.title)}</h3><small style="color:var(--muted)">${esc(s.email)} · ${date(s.created_at)}</small></div>${s.status !== "implemented" ? `<button class="btn btn-sm" data-admin="suggestion-update" data-id="${esc(s.id)}" data-uid="${esc(s.uid || "")}">Update Status</button>` : ""}</div><p style="margin-top:10px">${esc(s.description)}</p></article>`).join("");
   return `<div class="screen-title"><h1>Suggestions</h1><p>Ideas and improvements submitted by Leaf Earn users.</p></div>${rows || '<div class="panel"><div class="empty">No suggestions submitted yet.</div></div>'}`;
 }
 
@@ -663,6 +873,8 @@ function render() {
 }
 
 root.addEventListener("change", async e => {
+  if (e.target?.id === "hatchable-csv-file") { await importHatchableCsv(e.target.files?.[0]); return; }
+  if (e.target?.id === "admin-json-file") { await importAdminSnapshotJson(e.target.files?.[0]); return; }
   if (e.target?.id === "cpx-logo-file") { await uploadCpxLogo(e.target.files?.[0]); return; }
   if (e.target?.id === "task-image-file") { await uploadTaskImage(e.target.files?.[0]); return; }
   if (e.target.matches("[data-admin-config]")) {
@@ -698,24 +910,27 @@ root.addEventListener("click", async e => {
   const fb = await getFb();
 
   try {
-    if (a === "redemption-filter") { state.redemptionFilter = b.dataset.filter; render(); }
+    if (a === "export-full-backup") { exportFullBackupJson(); }
+    else if (a === "redemption-filter") { state.redemptionFilter = b.dataset.filter; render(); }
     else if (a === "copy-upi") { await navigator.clipboard.writeText(b.dataset.upi || ""); message("UPI ID copied.", true); }
     else if (a === "copy-cpx-postback") { await navigator.clipboard.writeText(document.getElementById("cpx-postback-url")?.value || ""); message("CPX Postback URL copied.", true); }
     else if (a === "redemption-status") {
-      const status = b.dataset.status;
+      const status = b.dataset.status, uid = b.dataset.uid;
       if (status === "rejected") {
         const reason = prompt("Reason for rejection:");
         if (!reason) return;
-        const refund = Number(b.dataset.coins || 0), uid = b.dataset.uid;
+        const refund = Number(b.dataset.coins || 0);
         await fb.updateDoc(fb.doc(fb.db, "redemptions", b.dataset.id), { status: "rejected", admin_note: reason, refunded_at: new Date().toISOString() });
         if (refund > 0 && uid) {
           await fb.updateDoc(fb.doc(fb.db, "users", uid), { coins: fb.increment(refund) });
           await fb.addDoc(fb.collection(fb.db, "users", uid, "transactions"), { title: `Withdrawal Refunded (${reason})`, amount: refund, status: "completed", created_at: new Date().toISOString() });
         }
+        await notifyUser(fb, uid, "Your withdrawal request was rejected.", `Reason: ${reason}. Your coins have been refunded to your Leaf Earn wallet.`, "wallet-withdrawals");
         await logAudit(fb, "redemption_rejected", "redemption", b.dataset.id, { reason, refund });
         message("Rejected & coins refunded!", true); await load();
       } else {
         await fb.updateDoc(fb.doc(fb.db, "redemptions", b.dataset.id), { status });
+        await notifyUser(fb, uid, "Your withdrawal is processing", "Your redemption request is now under review.", "wallet-withdrawals");
         await logAudit(fb, "redemption_status", "redemption", b.dataset.id, { status });
         message("Status updated.", true); await load();
       }
@@ -723,7 +938,9 @@ root.addEventListener("click", async e => {
     else if (a === "mark-paid") {
       const utr = document.getElementById(`utr-${b.dataset.id}`)?.value?.trim() || "";
       if (utr.length < 4) { message("Enter the actual UTR / reference number."); return; }
+      const uid = b.dataset.uid, val = b.dataset.value || "";
       await fb.updateDoc(fb.doc(fb.db, "redemptions", b.dataset.id), { status: "completed", fulfillment_reference: utr, completed_at: new Date().toISOString() });
+      await notifyUser(fb, uid, "Your UPI payout is complete", `Your ₹${val} UPI payout was marked paid. Reference: ${utr}`, "wallet-withdrawals");
       await logAudit(fb, "redemption_mark_paid", "redemption", b.dataset.id, { utr });
       message("Marked Paid!", true); await load();
     }
@@ -733,6 +950,7 @@ root.addEventListener("click", async e => {
       const uid = b.dataset.user;
       await fb.updateDoc(fb.doc(fb.db, "users", uid), { coins: fb.increment(amt), ...(amt > 0 ? { lifetime_earned: fb.increment(amt) } : {}) });
       await fb.addDoc(fb.collection(fb.db, "users", uid, "transactions"), { title: amt > 0 ? "Admin Bonus Adjustment" : "Admin Balance Adjustment", amount: amt, status: "completed", created_at: new Date().toISOString() });
+      if (amt > 0) await notifyUser(fb, uid, "🎉 Bonus Coins Credited!", `+${amt} Gold Leaf Coins have been added to your wallet!`, "wallet-coins");
       await logAudit(fb, "coin_adjust", "user", uid, { amount: amt });
       message("Balance updated!", true); await load();
     }
@@ -741,6 +959,17 @@ root.addEventListener("click", async e => {
       await fb.updateDoc(fb.doc(fb.db, "users", b.dataset.user), { is_verified_creator: enabled });
       await logAudit(fb, "creator_badge", "user", b.dataset.user, { enabled });
       message(enabled ? "Verified Creator granted!" : "Creator badge revoked.", true); await load();
+    }
+    else if (a === "secret-award") {
+      const choice = prompt("Type 'bug' for Bug Hunter or 'idea' for Idea Innovator:");
+      if (!choice) return;
+      const isBug = choice.toLowerCase().startsWith("b");
+      const field = isBug ? "secret_bug_hunter" : "secret_idea_innovator";
+      const label = isBug ? "Bug Hunter" : "Idea Innovator";
+      await fb.updateDoc(fb.doc(fb.db, "users", b.dataset.user), { [field]: true });
+      await notifyUser(fb, b.dataset.user, `Secret achievement unlocked: ${label}`, "An administrator awarded you this secret achievement.", "profile");
+      await logAudit(fb, "secret_achievement", "user", b.dataset.user, { badge: label });
+      message(`${label} unlocked & user notified!`, true); await load();
     }
     else if (a === "status" || a === "ban") {
       const next = a === "ban" ? "banned" : (b.dataset.status === "active" ? "suspended" : "active");
@@ -766,6 +995,7 @@ root.addEventListener("click", async e => {
       await fb.updateDoc(fb.doc(fb.db, "referrals", b.dataset.id), { status: "rewarded" });
       await fb.updateDoc(fb.doc(fb.db, "users", b.dataset.referrer), { coins: fb.increment(200), lifetime_earned: fb.increment(200) });
       await fb.addDoc(fb.collection(fb.db, "users", b.dataset.referrer, "transactions"), { title: "Referral Milestone Reward", amount: 200, status: "completed", created_at: new Date().toISOString() });
+      await notifyUser(fb, b.dataset.referrer, "Referral Bonus Credited! +200 Coins", "Your referred member completed 3 daily check-ins on separate IST dates. 200 Gold Leaf Coins have been added to your wallet.", "refer");
       message("200 coins credited to referrer!", true); await load();
     }
     else if (a === "task-toggle") {
@@ -794,6 +1024,12 @@ root.addEventListener("click", async e => {
       document.getElementById("task-form-heading").textContent = "Create a task";
       document.getElementById("task-save-button").textContent = "Create task";
     }
+    else if (a === "task-review") {
+      const st = b.dataset.status, uid = b.dataset.uid;
+      await fb.updateDoc(fb.doc(fb.db, "task_submissions", b.dataset.id), { status: st });
+      if (st === "rejected") await notifyUser(fb, uid, "Task review update", "Your task submission was reviewed and not approved.", "tasks");
+      message("Submission updated.", true); await load();
+    }
     else if (a === "package-edit") {
       const p = state.data.packages.find(x => String(x.id) === String(b.dataset.id));
       if (!p) return;
@@ -803,7 +1039,23 @@ root.addEventListener("click", async e => {
       await fb.setDoc(fb.doc(fb.db, "packages", String(p.id)), { ...p, coins_required: Number(coins), value_inr: Number(value), daily_limit: Number(daily) }, { merge: true });
       message("Package updated!", true); await load();
     }
-    else if (a === "bug-report-resolve") { await fb.updateDoc(fb.doc(fb.db, "bug_reports", b.dataset.id), { status: "resolved", resolved_at: new Date().toISOString() }); message("Marked resolved.", true); await load(); }
+    else if (a === "bug-report-resolve") {
+      await fb.updateDoc(fb.doc(fb.db, "bug_reports", b.dataset.id), { status: "resolved", resolved_at: new Date().toISOString() });
+      await notifyUser(fb, b.dataset.uid, "Support update", `Your support report #${b.dataset.id.slice(0, 6)} has been marked resolved.`, "settings");
+      message("Marked resolved.", true); await load();
+    }
+    else if (a === "msg-report-resolve") {
+      await fb.updateDoc(fb.doc(fb.db, "message_reports", b.dataset.id), { status: "resolved" });
+      await notifyUser(fb, b.dataset.uid, "Message report update", "Your message report status is now resolved.", "settings");
+      message("Marked resolved.", true); await load();
+    }
+    else if (a === "suggestion-update") {
+      const st = prompt("Enter new status (e.g., under review, implemented):", "implemented");
+      if (!st) return;
+      await fb.updateDoc(fb.doc(fb.db, "suggestions", b.dataset.id), { status: st });
+      await notifyUser(fb, b.dataset.uid, "Suggestion update", `Your suggestion is now ${st}.`, "settings");
+      message("Suggestion updated.", true); await load();
+    }
     else if (a === "deletion-complete") { await fb.updateDoc(fb.doc(fb.db, "deletion_requests", b.dataset.id), { status: "completed", completed_at: new Date().toISOString() }); message("Deletion request marked completed.", true); await load(); }
     else if (a === "cpx-alert-resolve") { await fb.updateDoc(fb.doc(fb.db, "cpx_alerts", b.dataset.id), { resolved: true }); message("Alert marked reviewed.", true); await load(); }
   } catch (err) {
@@ -826,7 +1078,9 @@ root.addEventListener("submit", async e => {
     else if (f.matches(".issue-code-form")) {
       const code = String(new FormData(f).get("gift_card_code") || "").trim();
       if (!code) return;
+      const uid = f.dataset.uid, val = f.dataset.value || "";
       await fb.updateDoc(fb.doc(fb.db, "redemptions", f.dataset.request), { status: "completed", gift_card_code: code, completed_at: new Date().toISOString() });
+      await notifyUser(fb, uid, "🎁 Gift Card Approved! Tap to Copy Code", `Your ₹${val} Google Play redeem code is: ${code} (Tap to copy)`, "wallet-withdrawals", code);
       await logAudit(fb, "redemption_issue_code", "redemption", f.dataset.request, { code });
       message("Gift card code sent to user!", true); await load();
     }
