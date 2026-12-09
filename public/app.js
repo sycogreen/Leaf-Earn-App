@@ -64,9 +64,14 @@ async function fireSystemTrayNotification(title,body,screen="notifications",code
 async function initNativeNotifications(uid,userData,notifSettings){
   try{
     const Cap=window.Capacitor;
-    if(!Cap||!Cap.isNativePlatform||!Cap.isNativePlatform())return;
-    const Push=Cap.Plugins?.PushNotifications;
-    const Local=Cap.Plugins?.LocalNotifications;
+    const Push=Cap?.Plugins?.PushNotifications;
+    const Local=Cap?.Plugins?.LocalNotifications;
+    if(!Push&&!Local){
+      if("Notification" in window && Notification.permission==="default"){
+        await Notification.requestPermission().catch(()=>{});
+      }
+      return;
+    }
     const prefs=notifSettings||{checkin:true,achievements:true,contest:true,referrals:true,redemptions:true,security:true,messages:true};
 
     if(Push){
@@ -471,13 +476,16 @@ async function postAction(action,extra={}){
         if(pDoc.exists()){pData=pDoc.data();pDocId=pDoc.id;}
       }catch(e){}
       if(!pData){
-        const allPromos=await fb.getDocs(fb.collection(fb.db,"promo_codes"));
-        const match=allPromos.docs.find(d=>String(d.data().code||d.id||"").trim().toUpperCase()===code);
-        if(match){pData=match.data();pDocId=match.id;}
+        try{
+          const allPromos=await fb.getDocs(fb.collection(fb.db,"promo_codes"));
+          const match=allPromos.docs.find(d=>String(d.data().code||d.id||"").trim().toUpperCase()===code);
+          if(match){pData=match.data();pDocId=match.id;}
+        }catch(e){}
       }
       if(!pData)throw new Error("Invalid Promo code");
       const usedRef=fb.doc(fb.db,"users",uid,"used_promos",pDocId);
-      if((await fb.getDoc(usedRef)).exists())throw new Error("Promo code used already");
+      const alreadyUsed=await fb.getDoc(usedRef).then(s=>s.exists()).catch(()=>false);
+      if(alreadyUsed)throw new Error("Promo code used already");
       if(pData.active===false||pData.is_active===false)throw new Error("Promo code is expired");
       if(pData.expires_at&&new Date(pData.expires_at).getTime()<Date.now())throw new Error("Promo code is expired");
       const maxUses=Number(pData.max_uses||0),curUses=Number(pData.current_uses||0);
@@ -487,7 +495,7 @@ async function postAction(action,extra={}){
       await fb.updateDoc(fb.doc(fb.db,"promo_codes",pDocId),{current_uses:fb.increment(1)}).catch(()=>{});
       await fb.updateDoc(userRef,{coins:fb.increment(reward),lifetime_earned:fb.increment(reward)});
       await recordTx(`Promo Code (${code})`,reward);
-      await fb.addDoc(fb.collection(fb.db,"users",uid,"notifications"),{title:"🎁 Promo Code Redeemed!",body:`+${reward} Gold Leaf Coins have been added to your wallet from code ${code}!`,screen:"wallet-coins",is_read:false,created_at:new Date().toISOString()});
+      await fb.addDoc(fb.collection(fb.db,"users",uid,"notifications"),{title:"🎁 Promo Code Redeemed!",body:`+${reward} Gold Leaf Coins have been added to your wallet from code ${code}!`,screen:"wallet-coins",is_read:false,created_at:new Date().toISOString()}).catch(()=>{});
       return {ok:true,reward};
     }
     if(action==="telegram_claim"){
@@ -710,7 +718,7 @@ async function loadLeaderboard(){
     const q=fb.query(fb.collection(fb.db,"users"),fb.orderBy("lifetime_earned","desc"),fb.limit(100));
     const snap=await fb.getDocs(q);
     const qualifiedDocs=snap.docs.filter(d=>Number(d.data().lifetime_earned||0)>=100);
-    const entries=qualifiedDocs.slice(0,50).map((d,idx)=>{
+    const entries=qualifiedDocs.slice(0,10).map((d,idx)=>{
       const u=d.data();
       const frameMap={bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"};
       return {
@@ -753,15 +761,17 @@ function renderLeaderboard(){
     const crown=rank===1?'<svg class="podium-crown-svg" viewBox="0 0 64 48" role="img" aria-label="Champion crown"><defs><linearGradient id="championGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff4b0"/><stop offset=".32" stop-color="#f8d56d"/><stop offset=".68" stop-color="#c78a20"/><stop offset="1" stop-color="#fff0a0"/></linearGradient><filter id="championGlow" x="-40%" y="-50%" width="180%" height="200%"><feGaussianBlur stdDeviation="2.4" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><path d="M8 13 19 23 31 5l13 18 12-10-5 26H13Z" fill="url(#championGold)" stroke="#fff0a6" stroke-width="1.6" stroke-linejoin="round" filter="url(#championGlow)"/><path d="M13 33h37l-2 7H15Z" fill="#b87918" stroke="#f9df8c" stroke-width="1.3"/><circle cx="8" cy="12" r="3.2" fill="#fff2a6"/><circle cx="31" cy="5" r="3.4" fill="#fff6c4"/><circle cx="56" cy="12" r="3.2" fill="#fff2a6"/><path d="m20 26 11-16 12 16" fill="none" stroke="#fff8d7" stroke-width="1.5" opacity=".85"/></svg>':'';
     return '<div class="podium-slot podium-'+medal+'"><div class="podium-person"><div class="podium-crown">'+crown+'</div><button type="button" class="podium-avatar podium-avatar-'+medal+'" data-action="open-public-profile" data-user-id="'+esc(u.profile_user_id||"")+'" data-username="'+esc(u.profile_username||"")+'">'+AvatarWithFrame(u,circleSz)+'</button><strong class="name-style-'+esc(u.name_style_id)+'">'+esc(u.display_name)+(u.is_me?' <i>You</i>':'')+'</strong><small>'+esc(u.profile_username)+'</small><b class="podium-coins"><img src="/assets/leaf-coin.webp" width="17" height="17">'+num(u.weekly_coins)+'</b><span class="podium-prize">'+(rank===1?"🏆 ":"")+num(reward)+'</span></div><div class="podium-step"><b>#'+rank+'</b><span>'+(rank===1?"CHAMPION":rank===2?"RUNNER-UP":"THIRD PLACE")+'</span></div></div>';
   };
+  const rankPrize=r=>r===1?800:r===2?600:r===3?500:(r===4||r===5)?300:(r===6||r===7)?200:(r>=8&&r<=10)?100:0;
   const renderRow=u=>{
     const tierTitles={bronze:"The New Leaf",silver:"Sprout Hustler",gold:"Golden Harvester",diamond:"DIAMOND KING",emerald:"The Legend"};
-    return '<button type="button" class="leaderboard-rank-row" data-action="open-public-profile" data-user-id="'+esc(u.profile_user_id||"")+'" data-username="'+esc(u.profile_username||"")+'"><span class="rank-number">#'+u.rank+'</span>'+AvatarWithFrame(u,42)+'<span class="rank-player"><strong class="name-style-'+esc(u.name_style_id)+'">'+esc(u.display_name)+(u.is_me?' <i>You</i>':'')+'</strong><small>'+esc(u.profile_username)+' · '+(u.creator_badge?'<span class="creator-inline-tag">Verified Creator</span>':esc(tierTitles[u.tier]||tierTitles.bronze))+'</small></span><span class="rank-score"><b><img src="/assets/leaf-coin.webp" width="17" height="17">'+num(u.weekly_coins)+'</b></span></button>';
+    const rp=rankPrize(u.rank);
+    return '<button type="button" class="leaderboard-rank-row" data-action="open-public-profile" data-user-id="'+esc(u.profile_user_id||"")+'" data-username="'+esc(u.profile_username||"")+'"><span class="rank-number">#'+u.rank+'</span>'+AvatarWithFrame(u,42)+'<span class="rank-player"><strong class="name-style-'+esc(u.name_style_id)+'">'+esc(u.display_name)+(u.is_me?' <i>You</i>':'')+'</strong><small>'+esc(u.profile_username)+' · '+(u.creator_badge?'<span class="creator-inline-tag">Verified Creator</span>':esc(tierTitles[u.tier]||tierTitles.bronze))+'</small></span><span class="rank-score"><b><img src="/assets/leaf-coin.webp" width="17" height="17">'+num(u.weekly_coins)+'</b>'+(rp?'<small style="display:block;color:#15803d;font-weight:800">🏆 +'+rp+'</small>':'')+'</span></button>';
   };
   const myRank=Number(l.rank||0),myCoins=Number(l.own_weekly_coins||0);
   const footer=myRank>0?'Your current rank: <b>#'+myRank+'</b>':'Your weekly coins: <b>'+num(myCoins)+' / 100</b> to qualify';
   return '<main class="leaderboard-screen">'+screenTitle("Weekly Leaderboard","Climb the ranks. Earn your place.")+
-  '<section class="leaderboard-podium-card"><div class="podium-card-top"><span class="podium-live-pill"><i></i> WEEKLY LIVE</span><span class="podium-countdown">Time remaining: <b id="contest-countdown">'+clock+'</b></span><button type="button" class="podium-prizes-link" data-action="contest-prizes">View All Prizes (#1–#50) ↗</button></div><div class="podium-heading"><span>THIS WEEK’S TOP PLAYERS</span><h2>Champions Circle</h2></div><div class="podium-stage">'+podiumSlot(podiumEntries[1],2)+podiumSlot(podiumEntries[0],1)+podiumSlot(podiumEntries[2],3)+'</div></section>'+
-  '<section class="leaderboard-standings-card"><div class="leaderboard-list-head"><div><span class="eyebrow">THE CHASE</span><h2>Weekly Standings</h2></div><span>'+num(l.total||0)+' players</span></div><div class="leaderboard-list-sub">Ranks #4–#50 · Updated from qualified scores (100+ coins)</div>'+
+  '<section class="leaderboard-podium-card"><div class="podium-card-top"><span class="podium-live-pill"><i></i> WEEKLY LIVE</span><span class="podium-countdown">Time remaining: <b id="contest-countdown">'+clock+'</b></span><button type="button" class="podium-prizes-link" data-action="contest-prizes">View All Prizes (#1–#10) ↗</button></div><div class="podium-heading"><span>THIS WEEK’S TOP PLAYERS</span><h2>Champions Circle</h2></div><div class="podium-stage">'+podiumSlot(podiumEntries[1],2)+podiumSlot(podiumEntries[0],1)+podiumSlot(podiumEntries[2],3)+'</div></section>'+
+  '<section class="leaderboard-standings-card"><div class="leaderboard-list-head"><div><span class="eyebrow">THE CHASE</span><h2>Weekly Standings</h2></div><span>'+num(l.total||0)+' players</span></div><div class="leaderboard-list-sub">Ranks #4–#10 · Updated from qualified scores (100+ coins)</div>'+
   (listEntries.map(renderRow).join("")||'<div class="leaderboard-empty"><span>🌱</span><b>The next spots are waiting</b><small>Earn 100 Gold Leaf Coins to qualify and join the standings.</small></div>')+'</section>'+
   '<div class="leaderboard-progress-bar"><span><img src="/assets/leaf-coin.webp" width="20" height="20"></span><span>'+footer+'</span><small>'+(myRank>0?"IN THE RACE":"AUTO-ENTRY AT 100")+'</small></div></main>';
 }
@@ -930,8 +940,8 @@ function modalHtml(){
     return '<div class="modal-backdrop wallet-history-backdrop" data-action="dismiss-modal"><section class="modal wallet-history-modal checkin-history-modal"><div class="modal-head"><div><div class="eyebrow">YOUR STREAK JOURNEY</div><h3>Check-in History</h3></div><button type="button" class="close-btn" data-action="close-modal">×</button></div><div class="checkin-history-list">'+content+'</div></section></div>';
   }
   if(state.modal==="contest-prizes"){
-    const prizes=[["#1","800 coins"],["#2","600 coins"],["#3","500 coins"],["#4–#10","300 coins each"],["#11–#25","200 coins each"],["#26–#50","100 coins each"]];
-    return '<div class="modal-backdrop wallet-history-backdrop" data-action="dismiss-modal"><section class="modal contest-prizes-modal"><div class="modal-head"><div><div class="eyebrow">WEEKLY REWARDS</div><h3>All 50 Prize Spots</h3></div><button type="button" class="close-btn" data-action="close-modal">×</button></div>'+prizes.map(([rank,reward])=>'<div class="contest-prize-row"><b>'+rank+'</b><span>'+reward+'</span></div>').join("")+'</section></div>';
+    const prizes=[["#1","800 coins"],["#2","600 coins"],["#3","500 coins"],["#4–#5","300 coins each"],["#6–#7","200 coins each"],["#8–#10","100 coins each"]];
+    return '<div class="modal-backdrop wallet-history-backdrop" data-action="dismiss-modal"><section class="modal contest-prizes-modal"><div class="modal-head"><div><div class="eyebrow">WEEKLY REWARDS</div><h3>Top 10 Prize Spots</h3></div><button type="button" class="close-btn" data-action="close-modal">×</button></div>'+prizes.map(([rank,reward])=>'<div class="contest-prize-row"><b>'+rank+'</b><span>'+reward+'</span></div>').join("")+'</section></div>';
   }
   if(state.modal==="reward-cooldown"){
     const end=Number(m.cooldownEndTime||0),left=Math.max(0,Math.ceil((end-Date.now())/1000)),progress=Math.max(0,Math.min(100,((end-Date.now())/10000)*100));
@@ -1160,16 +1170,19 @@ root.addEventListener("click",async e=>{
   else if(a==="mystery-box"){try{const r=await postAction("mystery_box");await refresh();state.modal="mystery-win";state.modalData={reward:r.reward};render()}catch(err){toast(err.message)}}
   else if(a==="promo-apply"){
     const input=document.getElementById("promo-code-input");
-    const code=input?.value||"";
+    const code=String(input?.value||"").trim();
+    if(!code){toast("Invalid Promo code");return;}
     b.disabled=true;b.textContent="Applying…";
     try{
+      state.busy=false;
       const r=await postAction("promo_redeem",{code});
       if(input)input.value="";
       toast("promo code applied +"+r.reward+" coins");
       await refresh();
     }catch(err){
-      toast(err.message);
+      toast(err?.message||"Invalid Promo code");
     }finally{
+      state.busy=false;
       if(b.isConnected){b.disabled=false;b.textContent="Apply code";}
     }
   }
