@@ -52,6 +52,7 @@ async function fireSystemTrayNotification(title,body,screen="notifications",code
         title:title||"Leaf Earn",
         body:body||"",
         schedule:{at:new Date(Date.now()+350)},
+        channelId:"leaf_earn_alerts",
         extra:{screen,code}
       }]}).catch(()=>{});
     }else if("Notification" in window && Notification.permission==="granted"){
@@ -93,6 +94,9 @@ async function initNativeNotifications(uid,userData,notifSettings){
     }
 
     if(Local){
+      if(typeof Local.createChannel==="function"){
+        await Local.createChannel({id:"leaf_earn_alerts",name:"Leaf Earn Alerts",description:"Rewards, redemptions, and daily streak alerts",importance:5,visibility:1,sound:"default",vibration:true}).catch(()=>{});
+      }
       const lPerm=await Local.checkPermissions();
       const lGranted=lPerm.display==="granted"?lPerm:await Local.requestPermissions();
       if(lGranted.display==="granted"){
@@ -460,23 +464,24 @@ async function postAction(action,extra={}){
     }
     if(action==="promo_redeem"){
       const code=String(extra.code||"").trim().toUpperCase();
-      if(!code)throw new Error("Enter a promo code.");
-      /* Check both direct doc ID and case-insensitive code field in promo_codes collection */
-      let pDoc=await fb.getDoc(fb.doc(fb.db,"promo_codes",code));
-      let pData=pDoc.exists()?pDoc.data():null;
-      let pDocId=pDoc.exists()?pDoc.id:code;
+      if(!code)throw new Error("Invalid Promo code");
+      let pData=null,pDocId=code;
+      try{
+        const pDoc=await fb.getDoc(fb.doc(fb.db,"promo_codes",code));
+        if(pDoc.exists()){pData=pDoc.data();pDocId=pDoc.id;}
+      }catch(e){}
       if(!pData){
         const allPromos=await fb.getDocs(fb.collection(fb.db,"promo_codes"));
         const match=allPromos.docs.find(d=>String(d.data().code||d.id||"").trim().toUpperCase()===code);
         if(match){pData=match.data();pDocId=match.id;}
       }
-      if(!pData||(pData.active===false&&pData.is_active===false))throw new Error("Invalid or expired promo code.");
-      if(pData.expires_at&&new Date(pData.expires_at).getTime()<Date.now())throw new Error("This promo code has expired.");
-      const maxUses=Number(pData.max_uses||0);
-      const curUses=Number(pData.current_uses||0);
-      if(maxUses>0&&curUses>=maxUses)throw new Error("Promo code usage limit reached.");
+      if(!pData)throw new Error("Invalid Promo code");
       const usedRef=fb.doc(fb.db,"users",uid,"used_promos",pDocId);
-      if((await fb.getDoc(usedRef)).exists())throw new Error("Promo code already used on this account.");
+      if((await fb.getDoc(usedRef)).exists())throw new Error("Promo code used already");
+      if(pData.active===false||pData.is_active===false)throw new Error("Promo code is expired");
+      if(pData.expires_at&&new Date(pData.expires_at).getTime()<Date.now())throw new Error("Promo code is expired");
+      const maxUses=Number(pData.max_uses||0),curUses=Number(pData.current_uses||0);
+      if(maxUses>0&&curUses>=maxUses)throw new Error("Promo code is expired");
       const reward=Number(pData.reward??pData.coin_reward??25);
       await fb.setDoc(usedRef,{code,reward,used_at:new Date().toISOString()});
       await fb.updateDoc(fb.doc(fb.db,"promo_codes",pDocId),{current_uses:fb.increment(1)}).catch(()=>{});
@@ -793,10 +798,7 @@ function renderProfile(){
   const tier=pg.current_tier||"bronze",frame=({bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"})[pg.equipped_frame_id]||tier;
   const badgeMap=new Map(badgeRows.map(x=>[x.badge_family_id,x]));
   const unlockedCount=badgeRows.filter(x=>Number(x.current_tier)>0).length;
-  const featuredIds=(pg.featured_badge_ids||[]).slice(0,3);
-  const featuredHtml=pg.privacy_settings?.show_featured_badges!==false && featuredIds.length
-    ? '<div class="xp-featured-badges" style="display:flex;justify-content:center;gap:10px;margin:10px 0">'+featuredIds.map(id=>{const b=badgeMap.get(id);return '<div class="xp-featured-pill" style="display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#f0fdf4;border:1px solid #bbf7d0;font-size:11px;font-weight:700">'+badgeSprite(id,b?.current_tier||1,false)+'<span>'+esc(prettyBadgeName(id))+'</span></div>'}).join("")+'</div>'
-    : '';
+  const featuredHtml="";
   const badgeCards=defs.map(def=>{const b=badgeMap.get(def.id)||{current_tier:0,progress_value:0};const tierNo=Number(b.current_tier||0),goal=def.thresholds[Math.min(tierNo,2)],pct=tierNo>=3?100:Math.max(0,Math.min(100,Number(b.progress_value||0)/Number(goal||1)*100)),title=tierNo?def.titles[tierNo-1]:"Locked";return '<article class="xp-badge-card tier-'+tierNo+'">'+badgeSprite(def.id,tierNo,tierNo===0)+'<div class="xp-badge-copy"><b>'+esc(def.name)+'</b><span>'+esc(title)+'</span><small>'+num(b.progress_value||0)+' / '+num(goal||def.thresholds[2])+'</small><div class="xp-progress"><i style="width:'+pct+'%"></i></div></div></article>'}).join("");
   const secretDefs=["first_sprout","early_pioneer","all_rounder","emerald_legend","profile_stylist","curious_explorer","perfect_week","comeback_leaf","hidden_treasure","idea_innovator","bug_hunter"];
   const secretCards=secretDefs.map(id=>{const b=badgeMap.get("secret_"+id),open=!!b&&Number(b.current_tier)>0;return '<article class="xp-secret-card '+(open?"unlocked":"")+'">'+secretBadgeSprite(id,open)+'<b>'+(open?prettyBadgeName(id):"???")+'</b><small>'+(open?"Secret badge unlocked":"Secret badge · Keep exploring")+'</small></article>'}).join("");
@@ -1163,7 +1165,7 @@ root.addEventListener("click",async e=>{
     try{
       const r=await postAction("promo_redeem",{code});
       if(input)input.value="";
-      toast("Promo applied · +"+r.reward+" coins");
+      toast("promo code applied +"+r.reward+" coins");
       await refresh();
     }catch(err){
       toast(err.message);
