@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithCredential, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, collection, query, where, getDocs, orderBy, limit, addDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, increment, serverTimestamp, collection, query, where, getDocs, orderBy, limit, addDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDLq4fvWq0wA6Puf03J00FaiXO--DsNWaI",
@@ -15,7 +15,6 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// Native Capacitor + Web Hybrid Google Sign-In
 async function signInWithGoogleHybrid() {
   const capAuth = window.Capacitor?.Plugins?.FirebaseAuthentication;
   if (capAuth) {
@@ -39,10 +38,9 @@ async function signOutHybrid() {
 
 window.LeafFirebase = {
   app, auth, db,
-  doc, getDoc, setDoc, updateDoc, increment, serverTimestamp,
-  collection, query, where, getDocs, orderBy, limit, addDoc,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, increment, serverTimestamp,
+  collection, query, where, getDocs, orderBy, limit, addDoc, onSnapshot,
   onAuthStateChanged,
   signInWithGoogleHybrid,
   signOutHybrid
 };
-    
