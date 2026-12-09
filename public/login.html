@@ -1,215 +1,532 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#244B35">
-<title>Leaf Earn · Account</title>
-<link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/reference-refresh.css">
-<link rel="stylesheet" href="/leaf-polish.css">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script type="module" src="/firebase-client.js"></script>
-<style>
-:root{--le-forest:#244b35;--le-leaf:#91a98b;--le-mint:#c6d4be;--le-cream:#f8f6ed;--le-ink:#183322}
-*{box-sizing:border-box}
-body{min-height:100svh;display:grid;place-items:center;padding:18px;background:radial-gradient(ellipse at 8% 5%,#dce9d8 0,transparent 35%),radial-gradient(ellipse at 92% 95%,#f0e8ca 0,transparent 32%),var(--le-cream);font-family:"DM Sans",system-ui,sans-serif;color:var(--le-ink)}
-.login-wrap{width:min(460px,100%);padding:0}
-.login-card{overflow:hidden;background:#fff;border:1px solid #dce5d8;border-radius:28px;box-shadow:0 22px 65px #244b3517}
-.login-hero{position:relative;overflow:hidden;text-align:center;padding:25px 24px 34px;color:#fff;background:linear-gradient(135deg,#244b35 0%,#477b55 58%,#91a98b 100%);border-radius:0 0 44% 12%/0 0 12% 7%}
-.login-hero:before,.login-hero:after{content:"";position:absolute;border:1px solid #ffffff24;border-radius:50%;pointer-events:none}
-.login-hero:before{width:230px;height:230px;right:-92px;top:-140px;box-shadow:0 0 0 24px #ffffff0a,0 0 0 48px #ffffff08}
-.login-hero:after{width:150px;height:150px;left:-88px;bottom:-105px}
-.brand-row{position:relative;z-index:1;display:flex;justify-content:center;align-items:center;gap:10px}
-.brand-row img{width:48px;height:48px;object-fit:contain;filter:drop-shadow(0 5px 10px #0002)}
-.brand-row strong{font-size:20px;letter-spacing:-.5px}
-.login-hero h1{position:relative;z-index:1;font-size:26px;letter-spacing:-.8px;margin:14px 0 5px}
-.login-hero p{position:relative;z-index:1;font-size:12px;line-height:1.5;margin:0;color:#eff7ec}
-.login-body{padding:22px 25px 24px}
-.mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:5px;background:#eff4ed;border-radius:14px;margin-bottom:21px}
-.mode-switch button{border:0;background:transparent;border-radius:10px;padding:11px 8px;font:700 13px "DM Sans",sans-serif;color:#617364;cursor:pointer}
-.mode-switch button.active{background:#fff;color:var(--le-forest);box-shadow:0 3px 12px #244b3512}
-.field{margin:0 0 15px}
-.field label{display:block;font-size:12px;font-weight:800;color:#314c38;margin:0 0 7px}
-.field input{width:100%;min-width:0;border:1px solid #d9e3d6;background:#fbfdf9;border-radius:12px;padding:13px 14px;font:500 14px "DM Sans",sans-serif;color:#1c3424;outline:none}
-.field input:focus{border-color:#6e956d;box-shadow:0 0 0 3px #91a98b25}
-.referral-row{display:flex;gap:8px}
-.referral-row input{flex:1;text-transform:uppercase}
-.paste-btn{flex:0 0 auto;border:1px solid #c8d8c4;background:#edf4e9;color:#315b3d;border-radius:11px;padding:0 15px;font:800 12px "DM Sans",sans-serif;cursor:pointer}
-.reward-hint{display:block;margin-top:7px;color:#67806a;font-size:10px;line-height:1.4}
-.eligibility{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid #dce8d8;background:#f5f8f2;border-radius:12px;margin:6px 0 17px}
-.eligibility input{width:18px;height:18px;flex:0 0 18px;margin:1px 0 0;accent-color:var(--le-forest)}
-.eligibility span{font-size:11px;line-height:1.55;color:#3d5542;font-weight:600}
-.eligibility a,.legal-links a{color:#285b39;text-decoration:underline;text-underline-offset:2px;font-weight:800}
-.google-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:12px;margin:4px 0 10px;padding:15px 16px;border:0;border-radius:14px;background:linear-gradient(135deg,#244b35,#477b55);color:#fff;font:800 14px "DM Sans",sans-serif;box-shadow:0 7px 18px #244b3528;cursor:pointer;transition:opacity .15s}
-.google-btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
-.google-badge{width:26px;height:26px;border-radius:8px;background:#fff;display:grid;place-items:center;flex:0 0 26px}
-.google-icon{width:17px;height:17px}
-.error{min-height:18px;margin:10px 0 0;color:#a33e32;font-size:11px;line-height:1.45;text-align:center}
-.legal-links{text-align:center;margin-top:15px;font-size:10px;color:#738174}
-.legal-links a{margin:0 4px}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Leaf Earn · Sign In</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'DM Sans', system-ui, -apple-system, sans-serif; }
+    body {
+      min-height: 100dvh;
+      background: radial-gradient(circle at 22% 18%, #2e7d52 0%, #174c31 48%, #0b291a 100%);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 18px;
+      overflow-x: hidden;
+      position: relative;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(ellipse at 80% 70%, rgba(163, 230, 53, 0.12), transparent 55%),
+                  radial-gradient(ellipse at 15% 85%, rgba(16, 185, 129, 0.16), transparent 50%);
+      pointer-events: none;
+    }
+    .screen {
+      width: min(100%, 400px);
+      min-height: calc(100dvh - 40px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      z-index: 1;
+      padding: 10px 4px;
+    }
+    .hidden { display: none !important; }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      min-height: 40px;
+    }
+    .back-btn {
+      position: absolute;
+      left: 0;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      font-size: 18px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .step-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.78);
+      letter-spacing: 0.3px;
+    }
+    .center-content {
+      text-align: center;
+      margin: auto 0;
+      padding: 16px 0;
+    }
+    .coin-emblem {
+      width: 96px;
+      height: 96px;
+      margin: 0 auto 14px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle, rgba(250, 204, 21, 0.26) 0%, transparent 72%);
+      filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.32));
+    }
+    .coin-emblem img {
+      width: 82px;
+      height: 82px;
+      object-fit: contain;
+    }
+    .brand-name {
+      font-size: 20px;
+      font-weight: 800;
+      color: #fde68a;
+      letter-spacing: -0.2px;
+      margin-bottom: 18px;
+    }
+    h1 {
+      font-size: 32px;
+      line-height: 1.15;
+      font-weight: 800;
+      letter-spacing: -0.6px;
+      margin-bottom: 10px;
+      color: #ffffff;
+    }
+    .subtitle {
+      font-size: 14px;
+      line-height: 1.5;
+      color: rgba(255, 255, 255, 0.8);
+      margin-bottom: 28px;
+    }
+    .consent-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      text-align: left;
+      margin: 0 auto 20px;
+      max-width: 340px;
+      cursor: pointer;
+      font-size: 13px;
+      line-height: 1.45;
+      color: rgba(255, 255, 255, 0.9);
+    }
+    .consent-row input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      margin-top: 2px;
+      accent-color: #84cc16;
+      border-radius: 6px;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .consent-row a {
+      color: #fef08a;
+      text-decoration: underline;
+    }
+    .google-btn {
+      width: 100%;
+      height: 54px;
+      border: 0;
+      border-radius: 999px;
+      background: #ffffff;
+      color: #111827;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      cursor: pointer;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .google-btn:active { transform: scale(0.98); }
+    .google-btn:disabled { opacity: 0.65; cursor: wait; }
+
+    /* Step 2: Referral Code Card */
+    .ref-input-group {
+      position: relative;
+      text-align: left;
+      margin: 18px 0 16px;
+    }
+    .ref-pill-label {
+      display: inline-block;
+      background: #eab308;
+      color: #143622;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 11px;
+      border-radius: 999px;
+      margin-bottom: -8px;
+      margin-left: 14px;
+      position: relative;
+      z-index: 2;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+    }
+    .ref-input-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 14px 16px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+    }
+    .ref-input-box svg {
+      width: 20px;
+      height: 20px;
+      color: #64748b;
+      flex-shrink: 0;
+    }
+    .ref-input-box input {
+      width: 100%;
+      border: 0;
+      outline: 0;
+      font-size: 15px;
+      font-weight: 700;
+      color: #111827;
+      text-transform: uppercase;
+      background: transparent;
+    }
+    .ref-input-box input::placeholder {
+      color: #94a3b8;
+      font-weight: 500;
+      text-transform: none;
+    }
+    .apply-btn {
+      width: 100%;
+      height: 54px;
+      border: 1px solid rgba(254, 240, 138, 0.45);
+      border-radius: 999px;
+      background: linear-gradient(135deg, #c5d86d 0%, #84a942 100%);
+      color: #102a1c;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.24);
+      margin-top: 6px;
+    }
+    .apply-btn:disabled { opacity: 0.65; cursor: wait; }
+    .skip-link {
+      display: inline-block;
+      margin-top: 18px;
+      background: none;
+      border: 0;
+      color: rgba(255, 255, 255, 0.85);
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .skip-link u {
+      color: #fef08a;
+      font-weight: 700;
+    }
+    .footer-note {
+      text-align: center;
+      font-size: 12px;
+      line-height: 1.55;
+      color: rgba(255, 255, 255, 0.68);
+      padding-top: 12px;
+    }
+    .footer-links {
+      margin-top: 8px;
+    }
+    .footer-links a {
+      color: rgba(255, 255, 255, 0.82);
+      text-decoration: underline;
+      margin: 0 4px;
+    }
+    .error-banner {
+      background: rgba(220, 38, 38, 0.9);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 14px;
+      border-radius: 12px;
+      margin-bottom: 14px;
+      text-align: center;
+    }
+  </style>
 </head>
 <body>
-<div class="login-wrap">
-<main class="login-card">
-<header class="login-hero">
-<div class="brand-row"><img src="/assets/leaf-earn-brand.webp" alt="Leaf Earn logo"><strong>Leaf Earn</strong></div>
-<h1>Welcome to Leaf Earn</h1>
-<p>Sign in securely with Google. Earn, redeem and grow with your Leaf community.</p>
-</header>
-<div class="login-body">
-<div class="mode-switch" role="tablist" aria-label="Account mode">
-<button type="button" id="create-tab" class="active" role="tab" aria-selected="true">Create Account</button>
-<button type="button" id="signin-tab" role="tab" aria-selected="false">Sign In</button>
-</div>
+  <!-- STEP 1: SIGN IN -->
+  <main id="step-1" class="screen">
+    <div class="top-bar"></div>
+    <div class="center-content">
+      <div class="coin-emblem">
+        <img src="/assets/leaf-coin-gold.webp" alt="Leaf Earn">
+      </div>
+      <div class="brand-name">Leaf Earn</div>
+      <h1>Welcome to<br>Leaf Earn</h1>
+      <p class="subtitle">Earn rewards naturally</p>
 
-<div id="create-fields">
-<div class="field">
-<label for="referral-code">Referral code <span style="font-weight:500;color:#849184">(optional)</span></label>
-<div class="referral-row"><input id="referral-code" maxlength="16" autocapitalize="characters" autocomplete="off" placeholder="Enter invite code"><button type="button" class="paste-btn" id="paste-referral">Paste</button></div>
-<small class="reward-hint">Valid invite code: you get 50 bonus coins. No code: you get 25 coins.</small>
-</div>
-<label class="eligibility">
-<input id="adult-confirmation" type="checkbox">
-<span>I confirm that I am 18 years or older and agree to Leaf Earn's <a href="/terms.html" target="_blank" rel="noopener">Terms</a> &amp; <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span>
-</label>
-</div>
+      <div id="auth-error" class="error-banner hidden"></div>
 
-<button type="button" class="google-btn" id="google-signin" onclick="handleGoogleSignIn()">
-  <span class="google-badge">
-    <svg class="google-icon" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.74 7.18l7.73 6C44.43 37.95 46.98 31.82 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.45-4.89 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-  </span>
-  <span id="google-btn-label">Continue with Google</span>
-</button>
+      <label class="consent-row">
+        <input type="checkbox" id="age-consent" checked>
+        <span>I confirm that I am 18 years or older and agree to Leaf Earn's <a href="/terms.html">Terms</a> &amp; <a href="/privacy.html">Privacy Policy</a>.</span>
+      </label>
 
-<div id="account-error" class="error" role="alert" aria-live="polite"></div>
-<div class="legal-links">Leaf Earn is intended for eligible adults aged 18 or older.<br><a href="/terms.html">Terms &amp; Conditions</a> · <a href="/privacy.html">Privacy Policy</a> · <a href="/help.html">Help &amp; Support</a></div>
-</div>
-</main>
-</div>
+      <button type="button" id="google-signin-btn" class="google-btn">
+        <svg width="20" height="20" viewBox="0 0 48 48">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </button>
+    </div>
 
-<script>
-(()=> {
- const $=id=>document.getElementById(id);
- const params=new URLSearchParams(location.search);
- let mode="create";
- const accountError=m=>{$("account-error").textContent=m||""};
+    <div class="footer-note">
+      Leaf Earn is intended for eligible adults aged<br>18 or older.
+      <div class="footer-links">
+        <a href="/terms.html">Terms &amp; Conditions</a> ·
+        <a href="/privacy.html">Privacy Policy</a> ·
+        <a href="/help.html">Help &amp; Support</a>
+      </div>
+    </div>
+  </main>
 
- function updateMode(next){
-  mode=next;
-  $("create-tab").classList.toggle("active",mode==="create");
-  $("signin-tab").classList.toggle("active",mode==="signin");
-  $("create-fields").hidden=mode!=="create";
-  $("google-btn-label").textContent=mode==="create"?"Sign up with Google":"Sign in with Google";
-  updateBtn();
- }
+  <!-- STEP 2: ENTER REFERRAL CODE (New Users Only) -->
+  <main id="step-2" class="screen hidden">
+    <div class="top-bar">
+      <button type="button" id="step2-back" class="back-btn" aria-label="Back">←</button>
+      <span class="step-label">Step 2 of 2</span>
+    </div>
 
- function updateBtn(){
-  $("google-signin").disabled=(mode==="create" && !$("adult-confirmation").checked);
- }
+    <div class="center-content">
+      <div class="coin-emblem">
+        <img src="/assets/leaf-coin-gold.webp" alt="Leaf Earn">
+      </div>
+      <h1>Enter Referral Code</h1>
+      <p class="subtitle">Enter your friend's referral code to claim<br>your welcome bonus 🎁</p>
 
- function makeReferralCode(uid){
-  return "LEAF"+String(uid||"").replace(/[^a-zA-Z0-9]/g,"").slice(0,5).toUpperCase();
- }
+      <div id="ref-error" class="error-banner hidden"></div>
 
- window.handleGoogleSignIn = async () => {
-  if(mode==="create" && !$("adult-confirmation").checked){
-   accountError("Please confirm 18+ eligibility and accept Terms & Privacy Policy.");
-   return;
-  }
-  const btn=$("google-signin");
-  btn.disabled=true;
-  $("google-btn-label").textContent="Connecting to Google...";
-  accountError("");
+      <div class="ref-input-group">
+        <span class="ref-pill-label">Referral Code</span>
+        <div class="ref-input-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+            <path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>
+          </svg>
+          <input type="text" id="referral-input" maxlength="20" placeholder="Enter referral code (e.g. LEAF500)" autocomplete="off">
+        </div>
+      </div>
 
-  try {
-   const fb = window.LeafFirebase;
-   if(!fb) throw new Error("Firebase is still loading. Please wait 2 seconds and try again.");
-   const cred = await fb.signInWithGoogleHybrid();
-   const user = cred.user;
-   const userRef = fb.doc(fb.db, "users", user.uid);
-   const snap = await fb.getDoc(userRef);
+      <button type="button" id="apply-ref-btn" class="apply-btn">Apply &amp; Continue</button>
+      <button type="button" id="skip-ref-btn" class="skip-link">Don't have a code? <u>Skip for now</u></button>
+    </div>
 
-   if(!snap.exists()){
-    const inputRef = String($("referral-code").value||"").trim().toUpperCase();
-    let bonus = 25;
-    let referredBy = "";
+    <div class="footer-note">
+      Bonus will be credited to your wallet instantly<br>upon verification.
+    </div>
+  </main>
 
-    if(inputRef && /^[A-Z0-9_-]{3,16}$/.test(inputRef)){
-     const q = fb.query(fb.collection(fb.db,"users"), fb.where("referral_code","==",inputRef), fb.limit(1));
-     const refSnap = await fb.getDocs(q);
-     if(!refSnap.empty){
-      bonus = 50;
-      referredBy = refSnap.docs[0].id;
-      await fb.addDoc(fb.collection(fb.db,"referrals"),{
-       referrer_uid: referredBy,
-       referred_uid: user.uid,
-       referred_username: "@"+(user.email||"user").split("@")[0].replace(/[^a-z0-9_]/gi,"").toLowerCase(),
-       status: "pending",
-       checkin_days: 0,
-       created_at: new Date().toISOString()
+  <script type="module" src="/firebase-init.js"></script>
+  <script>
+    (function () {
+      const step1 = document.getElementById("step-1");
+      const step2 = document.getElementById("step-2");
+      const authError = document.getElementById("auth-error");
+      const refError = document.getElementById("ref-error");
+      const googleBtn = document.getElementById("google-signin-btn");
+      const consentBox = document.getElementById("age-consent");
+      const refInput = document.getElementById("referral-input");
+      const applyRefBtn = document.getElementById("apply-ref-btn");
+      const skipRefBtn = document.getElementById("skip-ref-btn");
+      const step2Back = document.getElementById("step2-back");
+
+      let signedInUser = null;
+
+      try {
+        const urlRef = new URLSearchParams(location.search).get("ref") || localStorage.getItem("leaf_pending_referral_code") || "";
+        if (urlRef) refInput.value = urlRef.trim().toUpperCase();
+      } catch (e) {}
+
+      function showErr(el, msg) {
+        if (!msg) { el.classList.add("hidden"); return; }
+        el.textContent = msg;
+        el.classList.remove("hidden");
+      }
+
+      function getFb() {
+        return new Promise((resolve, reject) => {
+          if (window.LeafFirebase) return resolve(window.LeafFirebase);
+          let tries = 0;
+          const t = setInterval(() => {
+            if (window.LeafFirebase) { clearInterval(t); resolve(window.LeafFirebase); }
+            else if (++tries > 50) { clearInterval(t); reject(new Error("Firebase failed to load.")); }
+          }, 100);
+        });
+      }
+
+      async function createAccountAndProceed(user, referralCodeInput) {
+        const fb = await getFb();
+        const uid = user.uid;
+        const email = String(user.email || "").trim().toLowerCase();
+        const cleanName = String(user.displayName || email.split("@")[0] || "Leaf User").trim().slice(0, 20);
+        const baseHandle = "@" + cleanName.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 14) + "_" + uid.slice(0, 4).toLowerCase();
+        const myRefCode = ("LEAF" + uid.slice(0, 5)).toUpperCase();
+
+        let welcomeBonus = 0;
+        let validReferrerUid = "";
+        const enteredCode = String(referralCodeInput || "").trim().toUpperCase();
+
+        if (enteredCode) {
+          const usersSnap = await fb.getDocs(fb.collection(fb.db, "users"));
+          const refOwner = usersSnap.docs.find(d => String(d.data().referral_code || "").toUpperCase() === enteredCode && d.id !== uid);
+          if (!refOwner) {
+            throw new Error("Invalid referral code. Check the code or tap Skip for now.");
+          }
+          validReferrerUid = refOwner.id;
+          welcomeBonus = 50;
+        }
+
+        await fb.setDoc(fb.doc(fb.db, "users", uid), {
+          email,
+          name: cleanName,
+          username: baseHandle,
+          coins: welcomeBonus,
+          lifetime_earned: welcomeBonus,
+          xp: welcomeBonus,
+          streak: 0,
+          referral_code: myRefCode,
+          referred_by: validReferrerUid || null,
+          account_status: "active",
+          created_at: new Date().toISOString()
+        }, { merge: true });
+
+        if (welcomeBonus > 0 && validReferrerUid) {
+          await fb.addDoc(fb.collection(fb.db, "users", uid, "transactions"), {
+            title: `Referral Welcome Bonus (${enteredCode})`,
+            amount: welcomeBonus,
+            status: "completed",
+            created_at: new Date().toISOString()
+          });
+          await fb.addDoc(fb.collection(fb.db, "referrals"), {
+            referrer_uid: validReferrerUid,
+            referred_uid: uid,
+            referred_username: baseHandle,
+            checkin_days: 0,
+            status: "pending",
+            created_at: new Date().toISOString()
+          });
+        }
+
+        try { localStorage.removeItem("leaf_pending_referral_code"); } catch (e) {}
+        location.replace("/index.html");
+      }
+
+      async function handleAuthenticatedUser(user) {
+        const fb = await getFb();
+        const existingDoc = await fb.getDoc(fb.doc(fb.db, "users", user.uid));
+        if (existingDoc.exists()) {
+          location.replace("/index.html");
+          return;
+        }
+        // Check if user was migrated from Hatchable by email
+        const email = String(user.email || "").trim().toLowerCase();
+        if (email) {
+          const allSnap = await fb.getDocs(fb.collection(fb.db, "users"));
+          const migrated = allSnap.docs.find(d => d.id.startsWith("migrated_") && String(d.data().email || "").toLowerCase() === email);
+          if (migrated) {
+            const mData = migrated.data();
+            await fb.setDoc(fb.doc(fb.db, "users", user.uid), {
+              ...mData,
+              email,
+              migrated_from_doc: migrated.id
+            }, { merge: true });
+            // Copy migrated transactions to new UID
+            const oldTxns = await fb.getDocs(fb.collection(fb.db, "users", migrated.id, "transactions")).catch(() => ({ docs: [] }));
+            for (const tx of oldTxns.docs) {
+              await fb.setDoc(fb.doc(fb.db, "users", user.uid, "transactions", tx.id), tx.data(), { merge: true }).catch(() => {});
+            }
+            location.replace("/index.html");
+            return;
+          }
+        }
+        // New user -> Show Step 2 (Enter Referral Code)
+        signedInUser = user;
+        step1.classList.add("hidden");
+        step2.classList.remove("hidden");
+      }
+
+      googleBtn.addEventListener("click", async () => {
+        showErr(authError, "");
+        if (!consentBox.checked) {
+          showErr(authError, "Please confirm you are 18+ and agree to the Terms & Privacy Policy.");
+          return;
+        }
+        googleBtn.disabled = true;
+        googleBtn.querySelector("span").textContent = "Signing in…";
+        try {
+          const fb = await getFb();
+          const cred = await fb.signInWithGoogleHybrid();
+          await handleAuthenticatedUser(cred.user);
+        } catch (err) {
+          showErr(authError, err.message || "Google sign-in failed.");
+          googleBtn.disabled = false;
+          googleBtn.querySelector("span").textContent = "Continue with Google";
+        }
       });
-     }
-    }
 
-    const handle = "@"+(user.email||"leaf").split("@")[0].replace(/[^a-z0-9_]/gi,"").toLowerCase().slice(0,14)+Math.floor(10+Math.random()*89);
-    await fb.setDoc(userRef, {
-     uid: user.uid,
-     name: user.displayName || "Leaf User",
-     email: user.email || "",
-     username: handle,
-     referral_code: makeReferralCode(user.uid),
-     referred_by: referredBy,
-     age_verified: true,
-     coins: bonus,
-     lifetime_earned: bonus,
-     streak: 0,
-     last_checkin_date: "",
-     spin_date: "", spin_used: 0,
-     scratch_date: "", scratch_used: 0,
-     ads_date: "", ads_used: 0,
-     seed_date: "", seed_count: 0, mystery_claimed: false,
-     telegram_joined: false,
-     avatar_id: "leaf_striker",
-     equipped_theme_id: "classic_white_lime",
-     equipped_frame_id: "bronze_basic",
-     profile_banner_id: "soft_mint_wave",
-     name_style_id: "classic_forest",
-     bio: "",
-     xp: bonus,
-     created_at: new Date().toISOString()
-    });
+      applyRefBtn.addEventListener("click", async () => {
+        showErr(refError, "");
+        const code = refInput.value.trim();
+        if (!code) {
+          showErr(refError, "Enter a referral code or tap Skip for now.");
+          return;
+        }
+        applyRefBtn.disabled = true;
+        applyRefBtn.textContent = "Verifying…";
+        try {
+          await createAccountAndProceed(signedInUser, code);
+        } catch (err) {
+          showErr(refError, err.message || "Could not verify referral code.");
+          applyRefBtn.disabled = false;
+          applyRefBtn.textContent = "Apply & Continue";
+        }
+      });
 
-    await fb.addDoc(fb.collection(fb.db,"users",user.uid,"transactions"),{
-     title: bonus===50 ? "Welcome Bonus (Referral Applied)" : "Welcome Signup Bonus",
-     amount: bonus,
-     status: "completed",
-     created_at: new Date().toISOString()
-    });
-   }
+      skipRefBtn.addEventListener("click", async () => {
+        showErr(refError, "");
+        skipRefBtn.disabled = true;
+        try {
+          await createAccountAndProceed(signedInUser, "");
+        } catch (err) {
+          showErr(refError, err.message || "Setup failed.");
+          skipRefBtn.disabled = false;
+        }
+      });
 
-   location.replace("/index.html");
-  } catch(err){
-   accountError(err?.message || "Google sign-in failed. Please try again.");
-   btn.disabled=false;
-   updateMode(mode);
-  }
- };
+      step2Back.addEventListener("click", () => {
+        step2.classList.add("hidden");
+        step1.classList.remove("hidden");
+        googleBtn.disabled = false;
+        googleBtn.querySelector("span").textContent = "Continue with Google";
+      });
 
- $("create-tab").addEventListener("click",()=>updateMode("create"));
- $("signin-tab").addEventListener("click",()=>updateMode("signin"));
- $("adult-confirmation").addEventListener("change",updateBtn);
- $("paste-referral").addEventListener("click",async()=>{
-  try{const v=String(await navigator.clipboard.readText()||"").trim().toUpperCase();if(v)$("referral-code").value=v;}catch(e){}
- });
-
- const invite=params.get("ref")||localStorage.getItem("leaf_pending_referral_code")||"";
- if(invite)$("referral-code").value=invite.trim().toUpperCase();
- updateMode("create");
-})();
-</script>
+      (async () => {
+        try {
+          const fb = await getFb();
+          fb.onAuthStateChanged(fb.auth, async (user) => {
+            if (user && !signedInUser) {
+              await handleAuthenticatedUser(user);
+            }
+          });
+        } catch (e) {}
+      })();
+    })();
+  </script>
 </body>
- </html>
+</html>

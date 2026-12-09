@@ -192,15 +192,17 @@ async function load() {
       if (st === "completed") coinsRedeemed += Number(r.coin_cost || 0);
     });
 
+    const rankPrize = r => r === 1 ? 800 : r === 2 ? 600 : r === 3 ? 500 : (r === 4 || r === 5) ? 300 : (r === 6 || r === 7) ? 200 : (r >= 8 && r <= 10) ? 100 : 0;
     const standings = [...users]
       .filter(u => Number(u.lifetime_earned || 0) >= 100)
       .sort((a, b) => Number(b.lifetime_earned || 0) - Number(a.lifetime_earned || 0))
-      .slice(0, 20)
+      .slice(0, 10)
       .map((u, idx) => ({
         rank: idx + 1,
         username: u.username || u.name || u.email || u.user_id,
         user_id: u.user_id,
-        coins: Number(u.lifetime_earned || 0)
+        coins: Number(u.lifetime_earned || 0),
+        prize: rankPrize(idx + 1)
       }));
 
     const totalCoinsHeld = users.reduce((s, u) => s + Number(u.coins || 0), 0);
@@ -319,9 +321,10 @@ async function importHatchableCsv(file) {
       if (email && userMapByEmail.has(email)) {
         targetUid = userMapByEmail.get(email).user_id;
       } else if (email) {
-        targetUid = "migrated_" + email.replace(/[^a-z0-9]/g, "_");
         const bal = Number(r["available coins"] || r.balance || 0);
         const life = Number(r["lifetime earned"] || r.lifetime || Math.max(0, bal));
+        if (bal <= 0 && life <= 0 && !txnActivity) continue;
+        targetUid = "migrated_" + email.replace(/[^a-z0-9]/g, "_");
         const streak = Number(r.streak || 0);
         const refCode = String(r["referral code"] || r.referral_code || ("LEAF" + Math.random().toString(36).slice(2, 7).toUpperCase())).toUpperCase();
         await fb.setDoc(fb.doc(fb.db, "users", targetUid), {
@@ -599,8 +602,8 @@ function migrationPanel() {
 }
 
 function overview() {
-  const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td>#${x.rank}</td><td>${esc(x.username)}</td><td>${num(x.coins)}</td></tr>`).join("");
-  const contest = `<section class="panel contest-admin-panel"><div class="screen-title"><h2>Weekly Contest · Live Standings</h2><p>Current Sunday–Saturday contest · Qualified players (100+ coins)</p></div>${table(["Rank", "Participant", "Coins earned"], rows || '<tr><td colspan="3">No participants with 100+ coins yet.</td></tr>')}</section>`;
+  const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
+  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (100+ coins required)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm" data-admin="distribute-top10">Distribute Top 10 Prizes</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No participants with 100+ coins yet.</td></tr>')}</section>`;
   return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${migrationPanel()}${contest}${dataIntegrity()}`;
 }
 
@@ -660,7 +663,7 @@ function users() {
   const f = state.filter.toLowerCase();
   const verifiedUsers = state.data.users.filter(u => u.is_verified_creator === true);
   const visibleUsers = state.data.users.filter(u => (!state.verifiedOnly || u.is_verified_creator === true) && `${u.username} ${u.name} ${u.email} ${u.user_id} ${u.referral_code}`.toLowerCase().includes(f));
-  const rows = visibleUsers.map(u => `<tr><td><button type="button" class="btn btn-sm btn-line" data-copy-username="${esc("@" + String(u.username || "").replace(/^@+/, ""))}">${esc("@" + String(u.username || "").replace(/^@+/, ""))} ⧉</button> ${u.is_verified_creator ? '<span class="tag approved">✓ Verified Creator</span>' : ""}<small style="display:block;color:var(--muted)">${esc(u.email || "No email")}</small><small style="display:block;color:var(--muted)">Code: ${esc(u.referral_code || "—")}</small></td><td><b>${num(u.balance)}</b></td><td>${num(u.lifetime_earned)}</td><td><span class="tag ${u.account_status === "active" ? "" : "rejected"}">${esc(u.account_status)}</span></td><td>${num(u.recent_referrals_7d || 0)} referrals in 7 days</td><td>${date(u.created_at)}</td><td style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-soft" data-admin="view-history" data-user="${esc(u.user_id)}">View History</button> <button class="btn btn-sm btn-line" data-admin="creator-toggle" data-user="${esc(u.user_id)}" data-enabled="${!u.is_verified_creator}">${u.is_verified_creator ? "Revoke Creator" : "Grant Creator"}</button> <button class="btn btn-sm btn-soft" data-admin="secret-award" data-user="${esc(u.user_id)}">Award Secret Badge</button> <button class="btn btn-sm btn-soft" data-admin="adjust" data-user="${esc(u.user_id)}">Adjust coins</button> <button class="btn btn-sm btn-line" data-admin="status" data-user="${esc(u.user_id)}" data-status="${esc(u.account_status)}">${u.account_status === "active" ? "Suspend" : "Reactivate"}</button> ${u.account_status === "banned" ? "" : `<button class="btn btn-sm btn-danger" data-admin="ban" data-user="${esc(u.user_id)}">Ban</button>`}</td></tr>`).join("");
+  const rows = visibleUsers.map(u => `<tr><td><button type="button" class="btn btn-sm btn-line" data-copy-username="${esc("@" + String(u.username || "").replace(/^@+/, ""))}">${esc("@" + String(u.username || "").replace(/^@+/, ""))} ⧉</button> ${u.is_verified_creator ? '<span class="tag approved">✓ Verified Creator</span>' : ""}<small style="display:block;color:var(--muted)">${esc(u.email || "No email")}</small><small style="display:block;color:var(--muted)">Code: ${esc(u.referral_code || "—")}</small></td><td><b>${num(u.balance)}</b></td><td>${num(u.lifetime_earned)}</td><td><span class="tag ${u.account_status === "active" ? "" : "rejected"}">${esc(u.account_status)}</span></td><td>${num(u.recent_referrals_7d || 0)} referrals in 7 days</td><td>${date(u.created_at)}</td><td style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-soft" data-admin="view-history" data-user="${esc(u.user_id)}">View History</button> <button class="btn btn-sm btn-line" data-admin="creator-toggle" data-user="${esc(u.user_id)}" data-enabled="${!u.is_verified_creator}">${u.is_verified_creator ? "Revoke Creator" : "Grant Creator"}</button> <button class="btn btn-sm btn-soft" data-admin="secret-award" data-user="${esc(u.user_id)}">Award Secret Badge</button> <button class="btn btn-sm btn-soft" data-admin="adjust" data-user="${esc(u.user_id)}">Adjust coins</button> <button class="btn btn-sm btn-line" data-admin="status" data-user="${esc(u.user_id)}" data-status="${esc(u.account_status)}">${u.account_status === "active" ? "Suspend" : "Reactivate"}</button> ${u.account_status === "banned" ? "" : `<button class="btn btn-sm btn-danger" data-admin="ban" data-user="${esc(u.user_id)}">Ban</button>`} <button class="btn btn-sm btn-line" data-admin="delete-user" data-user="${esc(u.user_id)}">Remove</button></td></tr>`).join("");
 
   return `<div class="screen-title"><h1>User management</h1><p>Manage wallet coins, Verified Creator badges, Secret Badges, and account statuses in Cloud Firestore.</p><button class="btn btn-soft" data-admin="all-user-history">View all users’ transaction history</button></div>
   <section class="panel" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><h3 style="margin:0">Verified Creators · ${num(verifiedUsers.length)}</h3></div><button type="button" class="btn ${state.verifiedOnly ? "" : "btn-line"}" data-verified-filter="true">${state.verifiedOnly ? "Show all users" : "Show verified only"}</button></div><div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${verifiedUsers.map(v => `<span class="tag approved">✓ ${esc(v.username || v.email || "User")}</span>`).join("") || '<span style="color:var(--muted)">No active Verified Creator badges.</span>'}</div></section>
@@ -911,6 +914,37 @@ root.addEventListener("click", async e => {
 
   try {
     if (a === "export-full-backup") { exportFullBackupJson(); }
+    else if (a === "distribute-top10") {
+      const winners = state.data.contest?.standings || [];
+      if (!winners.length) { message("No qualified Top 10 players yet."); return; }
+      if (!confirm(`Credit weekly prizes to ${winners.length} Top 10 winners now?`)) return;
+      for (const w of winners) {
+        if (!w.prize || !w.user_id) continue;
+        await fb.updateDoc(fb.doc(fb.db, "users", w.user_id), {
+          coins: fb.increment(w.prize),
+          lifetime_earned: fb.increment(w.prize),
+          xp: fb.increment(w.prize),
+          contest_wins: fb.increment(1)
+        });
+        await fb.addDoc(fb.collection(fb.db, "users", w.user_id, "transactions"), {
+          title: `Weekly Contest Prize (Rank #${w.rank})`,
+          amount: w.prize,
+          status: "completed",
+          created_at: new Date().toISOString()
+        });
+        await notifyUser(fb, w.user_id, `🏆 Weekly Contest Prize Won! (+${w.prize} Coins)`, `You finished #${w.rank} and earned ${w.prize} Gold Leaf Coins.`, "leaderboard");
+      }
+      await logAudit(fb, "distribute_top10_prizes", "contest", new Date().toISOString().slice(0, 10), { count: winners.length });
+      message(`Distributed Top 10 prizes to ${winners.length} winners!`, true);
+      await load();
+    }
+    else if (a === "delete-user") {
+      if (!confirm("Delete this user account from Firestore?")) return;
+      await fb.deleteDoc(fb.doc(fb.db, "users", b.dataset.user));
+      await logAudit(fb, "delete_user", "user", b.dataset.user, {});
+      message("User account removed.", true);
+      await load();
+    }
     else if (a === "redemption-filter") { state.redemptionFilter = b.dataset.filter; render(); }
     else if (a === "copy-upi") { await navigator.clipboard.writeText(b.dataset.upi || ""); message("UPI ID copied.", true); }
     else if (a === "copy-cpx-postback") { await navigator.clipboard.writeText(document.getElementById("cpx-postback-url")?.value || ""); message("CPX Postback URL copied.", true); }

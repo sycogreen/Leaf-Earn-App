@@ -483,17 +483,18 @@ async function postAction(action,extra={}){
         }catch(e){}
       }
       if(!pData)throw new Error("Invalid Promo code");
+      const usedList=Array.isArray(state.data?.rawUser?.used_promos)?state.data.rawUser.used_promos:[];
       const usedRef=fb.doc(fb.db,"users",uid,"used_promos",pDocId);
-      const alreadyUsed=await fb.getDoc(usedRef).then(s=>s.exists()).catch(()=>false);
+      const alreadyUsed=usedList.includes(pDocId)||usedList.includes(code)||(await fb.getDoc(usedRef).then(s=>s.exists()).catch(()=>false));
       if(alreadyUsed)throw new Error("Promo code used already");
       if(pData.active===false||pData.is_active===false)throw new Error("Promo code is expired");
       if(pData.expires_at&&new Date(pData.expires_at).getTime()<Date.now())throw new Error("Promo code is expired");
       const maxUses=Number(pData.max_uses||0),curUses=Number(pData.current_uses||0);
       if(maxUses>0&&curUses>=maxUses)throw new Error("Promo code is expired");
       const reward=Number(pData.reward??pData.coin_reward??25);
-      await fb.setDoc(usedRef,{code,reward,used_at:new Date().toISOString()});
+      await fb.setDoc(usedRef,{code,reward,used_at:new Date().toISOString()}).catch(()=>{});
       await fb.updateDoc(fb.doc(fb.db,"promo_codes",pDocId),{current_uses:fb.increment(1)}).catch(()=>{});
-      await fb.updateDoc(userRef,{coins:fb.increment(reward),lifetime_earned:fb.increment(reward)});
+      await fb.updateDoc(userRef,{coins:fb.increment(reward),lifetime_earned:fb.increment(reward),used_promos:[...new Set([...usedList,pDocId,code])]});
       await recordTx(`Promo Code (${code})`,reward);
       await fb.addDoc(fb.collection(fb.db,"users",uid,"notifications"),{title:"🎁 Promo Code Redeemed!",body:`+${reward} Gold Leaf Coins have been added to your wallet from code ${code}!`,screen:"wallet-coins",is_read:false,created_at:new Date().toISOString()}).catch(()=>{});
       return {ok:true,reward};
