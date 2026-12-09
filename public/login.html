@@ -152,7 +152,6 @@
     .google-btn:active { transform: scale(0.98); }
     .google-btn:disabled { opacity: 0.65; cursor: wait; }
 
-    /* Step 2: Referral Code Card */
     .ref-input-group {
       position: relative;
       text-align: left;
@@ -262,7 +261,7 @@
     <div class="top-bar"></div>
     <div class="center-content">
       <div class="coin-emblem">
-        <img src="/assets/leaf-coin-gold.webp" alt="Leaf Earn">
+        <img src="./assets/leaf-coin-gold.webp" alt="Leaf Earn">
       </div>
       <div class="brand-name">Leaf Earn</div>
       <h1>Welcome to<br>Leaf Earn</h1>
@@ -272,7 +271,7 @@
 
       <label class="consent-row">
         <input type="checkbox" id="age-consent" checked>
-        <span>I confirm that I am 18 years or older and agree to Leaf Earn's <a href="/terms.html">Terms</a> &amp; <a href="/privacy.html">Privacy Policy</a>.</span>
+        <span>I confirm that I am 18 years or older and agree to Leaf Earn's <a href="./terms.html">Terms</a> &amp; <a href="./privacy.html">Privacy Policy</a>.</span>
       </label>
 
       <button type="button" id="google-signin-btn" class="google-btn">
@@ -289,9 +288,9 @@
     <div class="footer-note">
       Leaf Earn is intended for eligible adults aged<br>18 or older.
       <div class="footer-links">
-        <a href="/terms.html">Terms &amp; Conditions</a> ·
-        <a href="/privacy.html">Privacy Policy</a> ·
-        <a href="/help.html">Help &amp; Support</a>
+        <a href="./terms.html">Terms &amp; Conditions</a> ·
+        <a href="./privacy.html">Privacy Policy</a> ·
+        <a href="./help.html">Help &amp; Support</a>
       </div>
     </div>
   </main>
@@ -305,7 +304,7 @@
 
     <div class="center-content">
       <div class="coin-emblem">
-        <img src="/assets/leaf-coin-gold.webp" alt="Leaf Earn">
+        <img src="./assets/leaf-coin-gold.webp" alt="Leaf Earn">
       </div>
       <h1>Enter Referral Code</h1>
       <p class="subtitle">Enter your friend's referral code to claim<br>your welcome bonus 🎁</p>
@@ -332,7 +331,7 @@
     </div>
   </main>
 
-  <script type="module" src="/firebase-init.js"></script>
+  <script type="module" src="./firebase-client.js"></script>
   <script>
     (function () {
       const step1 = document.getElementById("step-1");
@@ -365,7 +364,10 @@
           let tries = 0;
           const t = setInterval(() => {
             if (window.LeafFirebase) { clearInterval(t); resolve(window.LeafFirebase); }
-            else if (++tries > 50) { clearInterval(t); reject(new Error("Firebase failed to load.")); }
+            else if (++tries > 120) {
+              clearInterval(t);
+              reject(new Error("Firebase client bridge (window.LeafFirebase) did not initialize. Check firebase-client.js."));
+            }
           }, 100);
         });
       }
@@ -424,17 +426,16 @@
         }
 
         try { localStorage.removeItem("leaf_pending_referral_code"); } catch (e) {}
-        location.replace("/index.html");
+        location.replace("./index.html");
       }
 
       async function handleAuthenticatedUser(user) {
         const fb = await getFb();
         const existingDoc = await fb.getDoc(fb.doc(fb.db, "users", user.uid));
         if (existingDoc.exists()) {
-          location.replace("/index.html");
+          location.replace("./index.html");
           return;
         }
-        // Check if user was migrated from Hatchable by email
         const email = String(user.email || "").trim().toLowerCase();
         if (email) {
           const allSnap = await fb.getDocs(fb.collection(fb.db, "users"));
@@ -446,16 +447,14 @@
               email,
               migrated_from_doc: migrated.id
             }, { merge: true });
-            // Copy migrated transactions to new UID
             const oldTxns = await fb.getDocs(fb.collection(fb.db, "users", migrated.id, "transactions")).catch(() => ({ docs: [] }));
             for (const tx of oldTxns.docs) {
               await fb.setDoc(fb.doc(fb.db, "users", user.uid, "transactions", tx.id), tx.data(), { merge: true }).catch(() => {});
             }
-            location.replace("/index.html");
+            location.replace("./index.html");
             return;
           }
         }
-        // New user -> Show Step 2 (Enter Referral Code)
         signedInUser = user;
         step1.classList.add("hidden");
         step2.classList.remove("hidden");
@@ -524,9 +523,12 @@
               await handleAuthenticatedUser(user);
             }
           });
-        } catch (e) {}
+        } catch (e) {
+          showErr(authError, e.message || "Firebase failed to load.");
+        }
       })();
     })();
   </script>
 </body>
-</html>
+  </html>
+  
