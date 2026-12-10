@@ -140,6 +140,7 @@ async function load() {
     ]);
 
     const users = usersRaw.map(u => ({
+      ...u,
       user_id: u.id,
       username: u.username || u.name || "leaf_user",
       name: u.name || "Leaf User",
@@ -197,17 +198,51 @@ async function load() {
       if (st === "completed") coinsRedeemed += Number(r.coin_cost || 0);
     });
 
-    const rankPrize = r => r === 1 ? 800 : r === 2 ? 600 : r === 3 ? 500 : (r === 4 || r === 5) ? 300 : (r === 6 || r === 7) ? 200 : (r >= 8 && r <= 10) ? 100 : 0;
-    const standings = [...users]
-      .filter(u => Number(u.lifetime_earned || 0) >= 100)
-      .sort((a, b) => Number(b.lifetime_earned || 0) - Number(a.lifetime_earned || 0))
+    const now = new Date();
+    const istMs = now.getTime() + (5.5 * 3600000);
+    const istDate = new Date(istMs);
+    const day = istDate.getUTCDay();
+    const startUtcMs = Date.UTC(istDate.getUTCFullYear(), istDate.getUTCMonth(), istDate.getUTCDate() - day, 0, 0, 0) - (5.5 * 3600000);
+    const endUtcMs = startUtcMs + (7 * 86400000) - 1000;
+    const isEligibleWeekly = t => {
+      const amt = Number(t.amount ?? t.coins ?? 0);
+      if (!Number.isFinite(amt) || amt <= 0) return false;
+      const rawType = String(t.activity_type || t.title || "").toLowerCase().trim();
+      const ref = String(t.reference || "").toLowerCase().trim();
+      const text = rawType + " " + ref;
+      if (/contest|prize|achievement|milestone|promo|refund|signup_bonus|referral_signup/.test(text)) return false;
+      if (rawType === "admin_adjustment" || rawType.includes("admin")) return /referral/.test(text);
+      return /(daily_checkin|check-in|checkin|spin|scratch|mystery|referral|offerwall|task|survey)/.test(text);
+    };
+    const weeklyScored = [];
+    await Promise.all(users.map(async u => {
+      const txSnap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", u.user_id, "transactions"), fb.orderBy("created_at", "desc"), fb.limit(150))).catch(() => ({ docs: [] }));
+      let wkCoins = 0;
+      txSnap.docs.forEach(td => {
+        const t = td.data();
+        const ts = t.created_at ? new Date(t.created_at).getTime() : 0;
+        if (ts >= startUtcMs && ts <= endUtcMs && isEligibleWeekly(t)) {
+          wkCoins += Number(t.amount ?? t.coins ?? 0);
+        }
+      });
+      if (wkCoins > 0) {
+        weeklyScored.push({
+          username: u.username || u.name || u.email || u.user_id,
+          user_id: u.user_id,
+          coins: wkCoins
+        });
+      }
+    }));
+    const rankPrize = (r, c) => Number(c || 0) < 150 ? 0 : (r === 1 ? 800 : r === 2 ? 600 : r === 3 ? 500 : (r === 4 || r === 5) ? 300 : (r === 6 || r === 7) ? 200 : (r >= 8 && r <= 10) ? 100 : 0);
+    const standings = weeklyScored
+      .sort((a, b) => b.coins - a.coins)
       .slice(0, 10)
       .map((u, idx) => ({
         rank: idx + 1,
-        username: u.username || u.name || u.email || u.user_id,
+        username: u.username,
         user_id: u.user_id,
-        coins: Number(u.lifetime_earned || 0),
-        prize: rankPrize(idx + 1)
+        coins: u.coins,
+        prize: rankPrize(idx + 1, u.coins)
       }));
 
     const totalCoinsHeld = users.reduce((s, u) => s + Number(u.coins || 0), 0);
@@ -645,7 +680,7 @@ function migrationPanel() {
 
 function overview() {
   const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
-  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (100+ coins required)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm" data-admin="distribute-top10">Distribute Top 10 Prizes</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No participants with 100+ coins yet.</td></tr>')}</section>`;
+  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 150 weekly eligible coins)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm" data-admin="distribute-top10">Distribute Top 10 Prizes</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
   return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${migrationPanel()}${contest}${dataIntegrity()}`;
 }
 

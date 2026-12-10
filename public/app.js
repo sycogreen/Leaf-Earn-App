@@ -231,6 +231,10 @@ async function loadFromFirestore(uid){
   const userRef=fb.doc(fb.db,"users",uid);
   const snap=await fb.getDoc(userRef);
   if(!snap.exists())return null;
+  // Clean up duplicate migrated_ doc if this Auth UID already absorbed it
+  if(snap.data().migrated_from_doc){
+    fb.deleteDoc(fb.doc(fb.db,"users",snap.data().migrated_from_doc)).catch(()=>{});
+  }
   const u=snap.data(),todayStr=today();
   const resetUpdates={};
   if(u.spin_date!==todayStr){u.spin_used=0;resetUpdates.spin_date=todayStr;resetUpdates.spin_used=0}
@@ -644,9 +648,10 @@ function prettyBadgeName(id){const key=String(id||"").replace(/^secret_/,"");if(
 function AvatarWithFrame(p={},size=40){
   p=p||{};
   const n=Math.max(1,Number(size)||40);
-  const rawFrame=String(p.frame_class||p.current_tier||({bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"})[p.equipped_frame_id]||"bronze").replace(/[^a-z]/g,"");
+  const frameFromId=({bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"})[p.equipped_frame_id];
+  const rawFrame=String(p.frame_class||frameFromId||p.current_tier||"bronze").replace(/[^a-z]/g,"");
   const frame=SHEET_SPRITES[rawFrame]?rawFrame:"bronze";
-  return '<span class="avatar-with-frame social-mini-avatar xp-avatar-frame tier-frame-'+esc(frame)+' sprite-frame sprite-frame-'+esc(frame)+'" style="position:relative;width:'+n+'px;height:'+n+'px;min-width:'+n+'px;min-height:'+n+'px;max-width:'+n+'px;max-height:'+n+'px;flex:0 0 '+n+'px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;--avatar-icon-size:'+Math.round(n*.55)+'px"><span class="avatar-face">'+socialAvatar(p)+'</span><span class="avatar-sprite-ring" aria-hidden="true" style="position:absolute;inset:-6%;pointer-events:none;'+sheetSpriteStyle(frame)+'"></span></span>';
+  return '<span class="avatar-with-frame social-mini-avatar xp-avatar-frame tier-frame-'+esc(frame)+' sprite-frame sprite-frame-'+esc(frame)+'" style="position:relative;width:'+n+'px;height:'+n+'px;min-width:'+n+'px;min-height:'+n+'px;max-width:'+n+'px;max-height:'+n+'px;flex:0 0 '+n+'px;aspect-ratio:1/1;border-radius:50%;overflow:visible;--avatar-icon-size:'+Math.round(n*.64)+'px"><span class="avatar-face" style="width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center">'+socialAvatar(p)+'</span><span class="avatar-sprite-ring" aria-hidden="true" style="position:absolute;inset:-10%;pointer-events:none;'+sheetSpriteStyle(frame)+'"></span></span>';
 }
 
 function header(){const d=state.data;const inner=!navItems.some(x=>x[0]===state.view);return `<header class="topbar"><div style="display:flex;align-items:center;gap:10px">${inner?'<button class="icon-btn" data-action="back" aria-label="Back">‹</button>':''}<button type="button" class="brand brand-home" data-action="brand-home" aria-label="Go to Leaf Earn Home"><img class="brand-full-logo" src="/assets/leaf-earn-brand.webp" alt="Leaf Earn" width="36" height="36"><span>Leaf Earn</span></button></div><div class="top-actions"><button class="coin-pill coin-pill-button" data-tab="wallet" type="button" title="Full balance: ${num(d.wallet.balance)} coins"><span class="coin-icon"><img src="/assets/leaf-coin.webp" alt=""></span><span class="coin-compact">${compactCoins(d.wallet.balance)}</span><small>COINS</small></button><button class="icon-btn inbox-top-btn" data-action="inbox-open" aria-label="Direct Messages · Coming Soon" title="Direct Messages · Coming Soon">${icon("message-circle")}</button><button class="icon-btn" data-action="notifications" aria-label="Notifications">${icon("notification")}${d.unread_notifications?'<i class="dot"></i>':''}</button></div></header>`}
@@ -713,28 +718,88 @@ function updateLeaderboardCountdown(){
   if(!node||!state.leader?.ends_at)return;
   node.textContent=formatContestClock(state.leader.ends_at);
 }
+function getIstWeekBounds(){
+  const now=new Date();
+  const istMs=now.getTime()+(5.5*3600000);
+  const istDate=new Date(istMs);
+  const day=istDate.getUTCDay(); // 0 = Sunday
+  const startUtcMs=Date.UTC(istDate.getUTCFullYear(),istDate.getUTCMonth(),istDate.getUTCDate()-day,0,0,0)-(5.5*3600000);
+  const endUtcMs=startUtcMs+(7*86400000)-1000; // Saturday 23:59:59 IST
+  return {startMs:startUtcMs,endMs:endUtcMs};
+}
+
+function isEligibleWeeklyTx(t){
+  const amt=Number(t.amount??t.coins??0);
+  if(!Number.isFinite(amt)||amt<=0)return false;
+  const rawType=String(t.activity_type||t.title||"").toLowerCase().trim();
+  const ref=String(t.reference||"").toLowerCase().trim();
+  const text=(rawType+" "+ref);
+  if(/contest|prize|achievement|milestone|promo|refund|signup_bonus|referral_signup/.test(text))return false;
+  if(rawType==="admin_adjustment"||rawType.includes("admin"))return /referral/.test(text);
+  return /(daily_checkin|check-in|checkin|spin|scratch|mystery|referral|offerwall|task|survey)/.test(text);
+}
+
 async function loadLeaderboard(){
   try{
     const fb=await getFb();
-    const q=fb.query(fb.collection(fb.db,"users"),fb.orderBy("lifetime_earned","desc"),fb.limit(100));
-    const snap=await fb.getDocs(q);
-    const qualifiedDocs=snap.docs.filter(d=>Number(d.data().lifetime_earned||0)>=100);
-    const entries=qualifiedDocs.slice(0,10).map((d,idx)=>{
+    const {startMs,endMs}=getIstWeekBounds();
+    const usersSnap=await fb.getDocs(fb.collection(fb.db,"users"));
+    const byEmail=new Map();
+    usersSnap.docs.forEach(d=>{
       const u=d.data();
-      const frameMap={bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"};
-      return {
-        rank:idx+1,profile_user_id:d.id,display_name:u.name||"Leaf User",profile_username:u.username||"@leaf_user",
-        weekly_coins:Number(u.lifetime_earned||0),avatar_id:u.avatar_id||"leaf_striker",
-        frame_class:frameMap[u.equipped_frame_id]||computeTier(u.xp||u.lifetime_earned||0),
-        tier:computeTier(u.xp||u.lifetime_earned||0),name_style_id:u.name_style_id||"classic_forest",
-        creator_badge:!!u.is_verified_creator,is_me:d.id===state.session?.uid
-      };
+      const email=String(u.email||d.id).toLowerCase().trim();
+      const prev=byEmail.get(email);
+      // Prefer real Firebase Auth UID doc over migrated_ doc if both exist
+      if(!prev||(prev.id.startsWith("migrated_")&&!d.id.startsWith("migrated_"))){
+        byEmail.set(email,{id:d.id,data:u});
+      }
     });
-    const now=new Date();
-    const daysUntilSunday=(7-now.getDay())%7||7;
-    const endOfWeek=new Date(now.getFullYear(),now.getMonth(),now.getDate()+daysUntilSunday,23,59,59);
+
+    const scored=[];
+    let myWeeklyCoins=0;
+    const myEmail=String(state.session?.email||state.data?.user?.email||"").toLowerCase().trim();
+
+    await Promise.all(Array.from(byEmail.values()).map(async ({id,data:u})=>{
+      const txSnap=await fb.getDocs(fb.query(fb.collection(fb.db,"users",id,"transactions"),fb.orderBy("created_at","desc"),fb.limit(150))).catch(()=>({docs:[]}));
+      let wkCoins=0;
+      txSnap.docs.forEach(td=>{
+        const t=td.data();
+        const ts=t.created_at?new Date(t.created_at).getTime():0;
+        if(ts>=startMs&&ts<=endMs&&isEligibleWeeklyTx(t)){
+          wkCoins+=Number(t.amount??t.coins??0);
+        }
+      });
+      const email=String(u.email||id).toLowerCase().trim();
+      if(id===state.session?.uid||(myEmail&&email===myEmail))myWeeklyCoins=wkCoins;
+      if(wkCoins>0){
+        const frameMap={bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"};
+        const tier=computeTier(u.xp||u.lifetime_earned||0);
+        scored.push({
+          profile_user_id:id,
+          display_name:u.name||"Leaf User",
+          profile_username:u.username||"@leaf_user",
+          weekly_coins:wkCoins,
+          qualified:wkCoins>=150,
+          avatar_id:u.avatar_id||"leaf_striker",
+          frame_class:frameMap[u.equipped_frame_id]||tier,
+          tier,
+          name_style_id:u.name_style_id||"classic_forest",
+          creator_badge:!!u.is_verified_creator,
+          is_me:id===state.session?.uid||(myEmail&&email===myEmail)
+        });
+      }
+    }));
+
+    scored.sort((a,b)=>b.weekly_coins-a.weekly_coins);
+    const entries=scored.slice(0,10).map((item,idx)=>({...item,rank:idx+1}));
     const me=entries.find(x=>x.is_me);
-    state.leader={ends_at:endOfWeek.toISOString(),total:entries.length,entries,rank:me?.rank||0,own_weekly_coins:Number(state.data?.wallet?.lifetime_earned||0)};
+    state.leader={
+      ends_at:new Date(endMs).toISOString(),
+      total:scored.length,
+      entries,
+      rank:me?.rank||0,
+      own_weekly_coins:myWeeklyCoins
+    };
     if(state.view==="leaderboard"){
       render();
       updateLeaderboardCountdown();
@@ -762,19 +827,19 @@ function renderLeaderboard(){
     const crown=rank===1?'<svg class="podium-crown-svg" viewBox="0 0 64 48" role="img" aria-label="Champion crown"><defs><linearGradient id="championGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff4b0"/><stop offset=".32" stop-color="#f8d56d"/><stop offset=".68" stop-color="#c78a20"/><stop offset="1" stop-color="#fff0a0"/></linearGradient><filter id="championGlow" x="-40%" y="-50%" width="180%" height="200%"><feGaussianBlur stdDeviation="2.4" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><path d="M8 13 19 23 31 5l13 18 12-10-5 26H13Z" fill="url(#championGold)" stroke="#fff0a6" stroke-width="1.6" stroke-linejoin="round" filter="url(#championGlow)"/><path d="M13 33h37l-2 7H15Z" fill="#b87918" stroke="#f9df8c" stroke-width="1.3"/><circle cx="8" cy="12" r="3.2" fill="#fff2a6"/><circle cx="31" cy="5" r="3.4" fill="#fff6c4"/><circle cx="56" cy="12" r="3.2" fill="#fff2a6"/><path d="m20 26 11-16 12 16" fill="none" stroke="#fff8d7" stroke-width="1.5" opacity=".85"/></svg>':'';
     return '<div class="podium-slot podium-'+medal+'"><div class="podium-person"><div class="podium-crown">'+crown+'</div><button type="button" class="podium-avatar podium-avatar-'+medal+'" data-action="open-public-profile" data-user-id="'+esc(u.profile_user_id||"")+'" data-username="'+esc(u.profile_username||"")+'">'+AvatarWithFrame(u,circleSz)+'</button><strong class="name-style-'+esc(u.name_style_id)+'">'+esc(u.display_name)+(u.is_me?' <i>You</i>':'')+'</strong><small>'+esc(u.profile_username)+'</small><b class="podium-coins"><img src="/assets/leaf-coin.webp" width="17" height="17">'+num(u.weekly_coins)+'</b><span class="podium-prize">'+(rank===1?"🏆 ":"")+num(reward)+'</span></div><div class="podium-step"><b>#'+rank+'</b><span>'+(rank===1?"CHAMPION":rank===2?"RUNNER-UP":"THIRD PLACE")+'</span></div></div>';
   };
-  const rankPrize=r=>r===1?800:r===2?600:r===3?500:(r===4||r===5)?300:(r===6||r===7)?200:(r>=8&&r<=10)?100:0;
+  const rankPrize=(r,coins)=>Number(coins||0)<150?0:(r===1?800:r===2?600:r===3?500:(r===4||r===5)?300:(r===6||r===7)?200:(r>=8&&r<=10)?100:0);
   const renderRow=u=>{
     const tierTitles={bronze:"The New Leaf",silver:"Sprout Hustler",gold:"Golden Harvester",diamond:"DIAMOND KING",emerald:"The Legend"};
-    const rp=rankPrize(u.rank);
+    const rp=rankPrize(u.rank,u.weekly_coins);
     return '<button type="button" class="leaderboard-rank-row" data-action="open-public-profile" data-user-id="'+esc(u.profile_user_id||"")+'" data-username="'+esc(u.profile_username||"")+'"><span class="rank-number">#'+u.rank+'</span>'+AvatarWithFrame(u,42)+'<span class="rank-player"><strong class="name-style-'+esc(u.name_style_id)+'">'+esc(u.display_name)+(u.is_me?' <i>You</i>':'')+'</strong><small>'+esc(u.profile_username)+' · '+(u.creator_badge?'<span class="creator-inline-tag">Verified Creator</span>':esc(tierTitles[u.tier]||tierTitles.bronze))+'</small></span><span class="rank-score"><b><img src="/assets/leaf-coin.webp" width="17" height="17">'+num(u.weekly_coins)+'</b>'+(rp?'<small style="display:block;color:#15803d;font-weight:800">🏆 +'+rp+'</small>':'')+'</span></button>';
   };
   const myRank=Number(l.rank||0),myCoins=Number(l.own_weekly_coins||0);
-  const footer=myRank>0?'Your current rank: <b>#'+myRank+'</b>':'Your weekly coins: <b>'+num(myCoins)+' / 100</b> to qualify';
+  const footer=myCoins>=150?(myRank>0?'Your current rank: <b>#'+myRank+'</b> ('+num(myCoins)+' weekly coins)':'Your weekly coins: <b>'+num(myCoins)+'</b> (Qualified)'):'Your weekly coins: <b>'+num(myCoins)+' / 150</b> to qualify for prizes';
   return '<main class="leaderboard-screen">'+screenTitle("Weekly Leaderboard","Climb the ranks. Earn your place.")+
   '<section class="leaderboard-podium-card"><div class="podium-card-top"><span class="podium-live-pill"><i></i> WEEKLY LIVE</span><span class="podium-countdown">Time remaining: <b id="contest-countdown">'+clock+'</b></span><button type="button" class="podium-prizes-link" data-action="contest-prizes">View All Prizes (#1–#10) ↗</button></div><div class="podium-heading"><span>THIS WEEK’S TOP PLAYERS</span><h2>Champions Circle</h2></div><div class="podium-stage">'+podiumSlot(podiumEntries[1],2)+podiumSlot(podiumEntries[0],1)+podiumSlot(podiumEntries[2],3)+'</div></section>'+
-  '<section class="leaderboard-standings-card"><div class="leaderboard-list-head"><div><span class="eyebrow">THE CHASE</span><h2>Weekly Standings</h2></div><span>'+num(l.total||0)+' players</span></div><div class="leaderboard-list-sub">Ranks #4–#10 · Updated from qualified scores (100+ coins)</div>'+
-  (listEntries.map(renderRow).join("")||'<div class="leaderboard-empty"><span>🌱</span><b>The next spots are waiting</b><small>Earn 100 Gold Leaf Coins to qualify and join the standings.</small></div>')+'</section>'+
-  '<div class="leaderboard-progress-bar"><span><img src="/assets/leaf-coin.webp" width="20" height="20"></span><span>'+footer+'</span><small>'+(myRank>0?"IN THE RACE":"AUTO-ENTRY AT 100")+'</small></div></main>';
+  '<section class="leaderboard-standings-card"><div class="leaderboard-list-head"><div><span class="eyebrow">THE CHASE</span><h2>Weekly Standings</h2></div><span>'+num(l.total||0)+' players</span></div><div class="leaderboard-list-sub">Ranks #4–#10 · 150+ weekly coins required for prizes</div>'+
+  (listEntries.map(renderRow).join("")||'<div class="leaderboard-empty"><span>🌱</span><b>The next spots are waiting</b><small>Earn 150 eligible Gold Leaf Coins this week to qualify for prizes.</small></div>')+'</section>'+
+  '<div class="leaderboard-progress-bar"><span><img src="/assets/leaf-coin.webp" width="20" height="20"></span><span>'+footer+'</span><small>'+(myCoins>=150?"PRIZE ELIGIBLE":"MIN 150 COINS")+'</small></div></main>';
 }
 
 function renderRefer(){
