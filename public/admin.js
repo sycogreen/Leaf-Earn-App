@@ -338,8 +338,19 @@ function parseCsvRows(text) {
   });
 }
 
-async function commitOpsInChunks(fb, ops) {
-  const chunkSize = 400;
+function setImportProgress(pct, label) {
+  const safePct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+  const bar = document.getElementById("live-import-bar");
+  const pctEl = document.getElementById("live-import-pct");
+  const stEl = document.getElementById("live-import-status");
+  if (bar) bar.style.width = safePct + "%";
+  if (pctEl) pctEl.textContent = safePct + "%";
+  if (stEl && label) stEl.textContent = label;
+}
+
+async function commitOpsInChunks(fb, ops, onChunk = null) {
+  const chunkSize = 250;
+  const total = ops.length || 1;
   for (let i = 0; i < ops.length; i += chunkSize) {
     const slice = ops.slice(i, i + chunkSize);
     if (typeof fb.writeBatch === "function") {
@@ -351,6 +362,7 @@ async function commitOpsInChunks(fb, ops) {
         await fb.setDoc(fn.ref, fn.data, { merge: true });
       }
     }
+    if (typeof onChunk === "function") onChunk(Math.min(ops.length, i + slice.length), total);
   }
 }
 
@@ -452,9 +464,11 @@ async function importAdminSnapshotJson(file) {
   if (!file) return;
   try {
     const fb = await getFb();
-    const stEl=document.getElementById("live-import-status");if(stEl)stEl.textContent="Reading JSON file…";message("Reading & syncing JSON backup…", true);
+    setImportProgress(5, "Reading JSON file…");
+    message("Reading & syncing JSON backup…", true);
     const parsed = JSON.parse(await file.text());
     const data = Array.isArray(parsed) ? { users: parsed } : (parsed.data && typeof parsed.data === "object" ? parsed.data : parsed);
+    setImportProgress(15, "Preparing users & records…");
     let count = 0;
     const emailToUid = new Map();
     state.data.users.forEach(u => { if (u.email) emailToUid.set(u.email.toLowerCase(), u.user_id); });
@@ -474,6 +488,8 @@ async function importAdminSnapshotJson(file) {
         delete cleanUser.id;
         delete cleanUser.uid;
         delete cleanUser.user_id;
+        delete cleanUser.source_records;
+        delete cleanUser.raw_record;
         userOps.push({
           ref: fb.doc(fb.db, "users", targetUid),
           data: {
@@ -489,7 +505,9 @@ async function importAdminSnapshotJson(file) {
         });
         count++;
       }
-      await commitOpsInChunks(fb, userOps);
+      await commitOpsInChunks(fb, userOps, (done, tot) => {
+        setImportProgress(15 + (done / tot) * 25, `Syncing users ${done}/${tot}…`);
+      });
     }
 
     if (Array.isArray(data.transactions)) {
@@ -518,8 +536,11 @@ async function importAdminSnapshotJson(file) {
         });
         count++;
       }
-      await commitOpsInChunks(fb, txnOps);
+      await commitOpsInChunks(fb, txnOps, (done, tot) => {
+        setImportProgress(40 + (done / tot) * 40, `Syncing transactions ${done}/${tot}…`);
+      });
     }
+    setImportProgress(82, "Syncing packages, promos, redemptions & settings…");
 
     if (Array.isArray(data.packages)) {
       for (const p of data.packages) {
@@ -593,7 +614,7 @@ async function importAdminSnapshotJson(file) {
     }
 
     await logAudit(fb, "admin_snapshot_import", "system", file.name, { count });
-    const stEl2=document.getElementById("live-import-status");if(stEl2)stEl2.textContent=`Imported ${count} items successfully!`;message(`Admin data imported (${count} items synced)!`, true);
+    setImportProgress(100, `Completed · ${count} items synced!`);message(`Admin data imported (${count} items synced)!`, true);
     await load();
   } catch (err) {
     message("JSON Import Error: " + (err.message || "Invalid JSON"));
@@ -767,7 +788,15 @@ function migrationPanel() {
       <div class="field"><label>1. Import Hatchable Users &amp; History (CSV)</label><input id="hatchable-csv-file" type="file" accept=".csv,text/csv"><small>Supports Hatchable exported user/history CSV files.</small></div>
       <div class="field"><label>2. Import Admin &amp; App Data (JSON)</label><input id="admin-json-file" type="file" accept=".json,application/json"><small>Restores packages, promo codes, tasks, redemptions &amp; settings.</small></div>
     </div>
-    <div id="live-import-status" style="margin:10px 0;padding:10px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12.5px;font-weight:700">Live Sync Status: Ready · Current Users: ${num(state.data?.users?.length || 0)}</div>
+    <div id="live-import-box" style="margin:10px 0;padding:12px;border-radius:12px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;font-weight:800">
+        <span id="live-import-status">Ready · Current Users: ${num(state.data?.users?.length || 0)}</span>
+        <span id="live-import-pct">0%</span>
+      </div>
+      <div style="height:8px;background:#d1fae5;border-radius:999px;overflow:hidden;margin-top:8px">
+        <div id="live-import-bar" style="width:0%;height:100%;background:#16a34a;transition:width .2s ease"></div>
+      </div>
+    </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
       <button type="button" class="btn btn-sm" data-admin="export-full-backup">Download Full Backup JSON</button>
     </div>
@@ -889,6 +918,7 @@ function rewards() {
     <div class="field"><label>Spin reward segments (JSON: label, coins, weight)</label><textarea name="spin_rewards" rows="5">${esc(JSON.stringify(spin, null, 2))}</textarea></div>
     <div class="field"><label>Scratch reward segments (JSON: coins, weight)</label><textarea name="scratch_rewards" rows="5">${esc(JSON.stringify(scratch, null, 2))}</textarea></div>
     <div class="field"><label>Referral reward coins</label><input name="referral_reward" type="number" min="0" value="${num(ref)}"></div>
+    <div class="field"><label>Latest APK Download Link (for Refer &amp; Earn)</label><input name="apk_download_url" type="url" maxlength="400" placeholder="https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk" value="${esc(s.apk_download_url || "https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk")}"><small>Users' referral share link will attach ?ref=CODE to this URL.</small></div>
     <h3>Daily Mystery Box Settings</h3>
     <div class="stats-grid">
       <div class="field"><label>Required leaves</label><input name="mystery_required_seeds" type="number" min="1" max="11" value="${num(mystery.required_seeds || 11)}"></div>
@@ -1022,7 +1052,7 @@ function render() {
   const groups = [
     ["Operations", [["overview", "Overview"], ["tasks", "Tasks"], ["redemptions", "Redemptions"], ["users", "Users"]]],
     ["Monetization & Growth", [["promo", "Promo Codes"], ["packages", "Payout Packages"], ["rewards", "Rewards"], ["referrals", "Referral Tracking"], ["announcements", "Announcements"], ["settings", "Settings"]]],
-    ["Moderation & Logs", [["bug-reports", "Bug Reports"], ["message-reports", "Chat Safety"], ["suggestions", "Suggestions"], ["deletion-requests", "Deletion Requests"], ["audit", "Audit Log"]]]
+    ["Moderation & Logs", [["bug-reports", "Bug Reports"], ["suggestions", "Suggestions"], ["deletion-requests", "Deletion Requests"], ["audit", "Audit Log"]]]
   ];
   const flat = groups.flatMap(g => g[1]);
   const counts = {
@@ -1344,6 +1374,7 @@ root.addEventListener("submit", async e => {
       await fb.setDoc(fb.doc(fb.db, "settings", "spin_rewards"), { value: spin });
       await fb.setDoc(fb.doc(fb.db, "settings", "scratch_rewards"), { value: scratch });
       await fb.setDoc(fb.doc(fb.db, "settings", "referral_reward"), { value: Number(d.get("referral_reward") || 200) });
+      await fb.setDoc(fb.doc(fb.db, "settings", "apk_download_url"), { value: String(d.get("apk_download_url") || "").trim() });
       await fb.setDoc(fb.doc(fb.db, "settings", "telegram_channel_url"), { value: String(d.get("telegram_channel_url") || "") });
       await fb.setDoc(fb.doc(fb.db, "settings", "mystery_box_settings"), { value: { required_seeds: Number(d.get("mystery_required_seeds") || 11), daily_limit: Number(d.get("mystery_daily_limit") || 1), rewards: mysteryRewards } });
       await fb.setDoc(fb.doc(fb.db, "settings", "app_config"), { value: { support_email: String(d.get("support_email") || ""), spin_daily_limit: Number(d.get("spin_daily_limit") || 5), scratch_daily_limit: Number(d.get("scratch_daily_limit") || 5), maintenance_mode: d.has("maintenance_mode") } });

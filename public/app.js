@@ -339,6 +339,7 @@ async function loadFromFirestore(uid){
       app_tasks_enabled:settingsMap.app_tasks_enabled!==false,
       cpx_research_logo_url:settingsMap.cpx_research_logo_url||"",
       telegram_channel_url:settingsMap.telegram_channel_url||"https://t.me/LeafEarnOfficial",
+      apk_download_url:settingsMap.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk",
       mystery_box:{required_seeds:11},
       unity_ads:{game_id:settingsMap.unity_game_id||"800437007",placement_id:settingsMap.unity_placement_id||"BP_Rewarded_Android",organization_core_id:"13470001439646"},
       app_config:{support_email:"sycogreen1@gmail.com"}
@@ -660,7 +661,7 @@ function AvatarWithFrame(p={},size=40){
   return '<span class="avatar-with-frame social-mini-avatar xp-avatar-frame tier-frame-'+esc(frame)+' sprite-frame sprite-frame-'+esc(frame)+'" style="position:relative;width:'+n+'px;height:'+n+'px;min-width:'+n+'px;min-height:'+n+'px;max-width:'+n+'px;max-height:'+n+'px;flex:0 0 '+n+'px;aspect-ratio:1/1;border-radius:50%;overflow:visible;--avatar-icon-size:'+Math.round(n*.64)+'px"><span class="avatar-face" style="width:100%;height:100%;border-radius:50%;overflow:hidden;display:grid;place-items:center">'+socialAvatar(p)+'</span><span class="avatar-sprite-ring" aria-hidden="true" style="position:absolute;inset:-10%;pointer-events:none;'+sheetSpriteStyle(frame)+'"></span></span>';
 }
 
-function header(){const d=state.data;const inner=!navItems.some(x=>x[0]===state.view);return `<header class="topbar"><div style="display:flex;align-items:center;gap:10px">${inner?'<button class="icon-btn" data-action="back" aria-label="Back">‹</button>':''}<button type="button" class="brand brand-home" data-action="brand-home" aria-label="Go to Leaf Earn Home"><img class="brand-full-logo" src="/assets/leaf-earn-brand.webp" alt="Leaf Earn" width="36" height="36"><span>Leaf Earn</span></button></div><div class="top-actions"><button class="coin-pill coin-pill-button" data-tab="wallet" type="button" title="Full balance: ${num(d.wallet.balance)} coins"><span class="coin-icon"><img src="/assets/leaf-coin.webp" alt=""></span><span class="coin-compact">${compactCoins(d.wallet.balance)}</span><small>COINS</small></button><button class="icon-btn inbox-top-btn" data-action="inbox-open" aria-label="Direct Messages · Coming Soon" title="Direct Messages · Coming Soon">${icon("message-circle")}</button><button class="icon-btn" data-action="notifications" aria-label="Notifications">${icon("notification")}${d.unread_notifications?'<i class="dot"></i>':''}</button></div></header>`}
+function header(){const d=state.data;const inner=!navItems.some(x=>x[0]===state.view);return `<header class="topbar"><div style="display:flex;align-items:center;gap:10px">${inner?'<button class="icon-btn" data-action="back" aria-label="Back">‹</button>':''}<button type="button" class="brand brand-home" data-action="brand-home" aria-label="Go to Leaf Earn Home"><img class="brand-full-logo" src="/assets/leaf-earn-brand.webp" alt="Leaf Earn" width="36" height="36"><span>Leaf Earn</span></button></div><div class="top-actions"><button class="coin-pill coin-pill-button" data-tab="wallet" type="button" title="Full balance: ${num(d.wallet.balance)} coins"><span class="coin-icon"><img src="/assets/leaf-coin.webp" alt=""></span><span class="coin-compact">${compactCoins(d.wallet.balance)}</span><small>COINS</small></button><button class="icon-btn" data-action="notifications" aria-label="Notifications">${icon("notification")}${d.unread_notifications?'<i class="dot"></i>':''}</button></div></header>`}
 function bottom(){const profile=state.profile?.profile||{avatar_id:"leaf_striker"};return `<nav class="bottom-nav">${navItems.map(([id,ico,label])=>`<button class="nav-item ${state.tab===id?"active":""}" data-tab="${id}"><span>${id==="profile"?`<span class="nav-profile-avatar">${socialAvatar(profile)}</span>`:featureIcon(ico)}</span>${label}</button>`).join("")}</nav>`}
 function screenTitle(title,sub=""){return `<div class="screen-title"><h1>${title}</h1>${sub?'<p>'+sub+'</p>':''}</div>`}
 function activityList(rows){if(!rows?.length)return '<div class="empty">◌<b>No activity yet</b>Your coin activity will appear here.</div>';return '<div class="activity-list">'+rows.map(t=>`<div class="activity-row"><div class="activity-label"><div><strong>${esc(t.description||t.title||"Coin activity")}</strong><small>${time(t.created_at)} · ${esc(t.status||"completed")}</small></div></div><span class="${t.amount<0?"amount-minus":"amount-plus"} whitespace-nowrap shrink-0 flex items-center gap-1.5"><img class="coin-ledger-icon" src="/assets/leaf-coin.webp" alt="" width="16" height="16">${t.amount>0?"+":""}${num(t.amount)}</span></div>`).join("")+'</div>'}
@@ -850,7 +851,10 @@ function renderLeaderboard(){
 }
 
 function renderRefer(){
-  const d=state.data,code=String(d.user.referral_code||"").toUpperCase(),url="https://leaf-earn-1.web.app/login.html?ref="+encodeURIComponent(code);
+  const d=state.data,code=String(d.user.referral_code||"").toUpperCase();
+  const baseApk=String(d.settings?.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk").trim();
+  const sep=baseApk.includes("?")?"&":"?";
+  const url=baseApk+sep+"ref="+encodeURIComponent(code);
   const qualified=d.referrals.filter(x=>x.status==="rewarded"||Number(x.checkin_days||0)>=3).length;
   const rewarded=d.referrals.filter(x=>x.status==="rewarded").length;
   const pending=Math.max(0,d.referrals.length-rewarded);
@@ -891,7 +895,7 @@ function renderProfile(){
   (state.userSearchOpen?'<section class="panel social-search-panel profile-search-panel"><div class="eyebrow">FIND YOUR LEAF CIRCLE</div><div class="profile-search-input-row"><input id="user-search-input" type="search" placeholder="Search users by name or @username..." value="'+esc(state.userSearchQuery)+'"><button type="button" class="profile-search-close" data-action="profile-search-close">×</button></div><div id="user-search-results"><small class="xp-hint">Type at least 2 characters to search public profiles.</small></div></section>':"")+
   '<section class="xp-instagram-profile profile-card-theme-'+esc(pg.equipped_theme_id||"classic_white_lime")+'"><div class="xp-profile-cover banner-'+esc(banner)+'">'+profileBannerLayer(banner)+'</div><div class="xp-profile-main"><div class="xp-profile-avatar-stage">'+AvatarWithFrame({avatar_id:pg.avatar_id,frame_class:frame,current_tier:tier},84)+'</div><h2 class="xp-profile-display-name name-style-'+esc(nameStyle)+'">'+esc(pg.display_name)+'</h2><div class="xp-profile-handle">@'+esc(String(pg.username||"").replace(/^@/,""))+'</div>'+creatorPill+featuredHtml+(pg.bio?'<p class="xp-profile-bio">'+esc(pg.bio)+'</p>':'')+'<small class="xp-profile-streak">🔥 '+num(streak)+' day streak · Member since '+date(state.profile?.account?.created_at)+'</small></div></section>'+
   '<div class="xp-instagram-metrics"><div><b>'+num(stats.lifetime_xp)+'</b><small>Leaf XP</small></div><div><b>'+num(unlockedCount)+'</b><small>Badges</small></div><div><b>'+num(pg.followers||0)+'</b><small>Followers</small></div><div><b>'+num(pg.following||0)+'</b><small>Following</small></div></div>'+
-  '<div class="xp-profile-primary-actions"><button class="btn xp-edit-profile-btn" data-action="edit-profile">Edit Profile</button><button class="xp-profile-chat-btn" data-action="profile-dm-soon" title="Direct messages">💬</button></div>'+
+  '<div class="xp-profile-primary-actions"><button class="btn xp-edit-profile-btn" data-action="edit-profile">Edit Profile</button></div>'+
   '<section class="panel xp-achievements xp-profile-badges"><div class="xp-badge-tabs"><button type="button" class="'+(state.profileBadgeTab!=="secret"?"active":"")+'" data-action="profile-badges-tab" data-badge-tab="achievements">Achievements</button><button type="button" class="'+(state.profileBadgeTab==="secret"?"active":"")+'" data-action="profile-badges-tab" data-badge-tab="secret">Secret Badges</button></div><div class="xp-badge-grid '+(state.profileBadgeTab==="secret"?'hidden':'')+'">'+badgeCards+'</div><div class="xp-secret-grid '+(state.profileBadgeTab==="secret"?'':'hidden')+'">'+secretCards+'</div></section>';
 }
 
@@ -905,7 +909,7 @@ function renderPublicProfile(){
     return '<article class="public-badge-card">'+badgeSprite(id,Number(b.tier)||1,false)+'<b>'+esc(prettyBadgeName(id))+'</b></article>';
   }).join("");
   const actions=m.is_own
-    ? '<button class="btn" data-action="edit-own-public-profile">Edit Profile</button><button class="btn btn-line inbox-action" data-action="inbox-open">Direct Messages · Coming Soon</button><button class="btn btn-line" data-action="open" data-screen="settings">Settings</button>'
+    ? '<button class="btn" data-action="edit-own-public-profile">Edit Profile</button><button class="btn btn-line" data-action="open" data-screen="settings">Settings</button>'
     : '<button class="btn" data-action="social-follow" data-user-id="'+esc(m.user_id)+'">'+(m.is_following?"Following":"Follow")+'</button><button class="btn btn-line" data-action="profile-dm-soon">Message</button>';
   return '<main class="public-profile-page"><button class="btn btn-line public-profile-back" data-action="back-public-profile">← Back</button><section class="public-profile-card profile-card-theme-'+esc(m.equipped_theme_id||"classic_white_lime")+'"><div class="public-profile-banner banner-'+esc(banner)+'">'+profileBannerLayer(banner)+'</div><div class="public-profile-content"><div class="public-avatar-stage">'+AvatarWithFrame(m,84)+'</div><h1 class="name-style-'+esc(nameStyle)+'">'+esc(m.display_name||"Leaf User")+'</h1><div class="public-profile-handle">'+esc(m.username||"")+' '+(m.creator_badge?'<span class="creator-badge-pill">'+creatorBadgeImage()+'Verified Creator</span>':'')+'</div>'+(m.creator_badge?'':'<span class="public-profile-tier tier-'+esc(tier)+'">'+esc(({bronze:"BRONZE",silver:"SILVER",gold:"GOLD",diamond:"DIAMOND",emerald:"EMERALD"})[tier]||tier.toUpperCase())+' · '+esc(tierNames[tier]||"THE NEW LEAF")+'</span>')+(m.bio?'<p class="public-profile-bio">'+esc(m.bio)+'</p>':'')+'<small class="public-profile-streak">🔥 '+num(streak)+' day streak · Member for '+num(m.account_age_days||1)+' days</small>'+(m.weekly_rank?'<span class="xp-weekly-rank-pill">🏆 Rank #'+num(m.weekly_rank)+'</span>':'')+'<div class="public-profile-actions '+(m.is_own?"own-actions":"")+'">'+actions+'</div></div></section><div class="public-profile-stats"><div><small>Leaf XP</small><b>'+num(m.lifetime_xp||0)+'</b></div><div><small>Badges</small><b>'+num(m.badges_unlocked||0)+'</b></div><div><small>Followers</small><b>'+num(m.followers||0)+'</b></div><div><small>Following</small><b>'+num(m.following||0)+'</b></div></div>'+(featured?'<section class="public-featured-badges"><div class="public-featured-head"><div class="eyebrow">PROFILE SHOWCASE</div><h2>Featured Badges</h2></div><div class="public-badge-grid">'+featured+'</div></section>':'')+'</main>';
 }
@@ -943,7 +947,7 @@ function renderCheckin(){
   // streak=10 & not claimed today -> (10-1)%7 = 2 -> Days 1..3 (idx 0,1,2) claimed, Day 4 (idx 3) ready to CLAIM!
   const activeIndex=streak>0?((streak-1)%7+(claimed?0:1))%7:0;
   const dayCard=(v,i)=>{const done=claimed?i<=activeIndex:i<activeIndex,active=!claimed&&i===activeIndex;return `<article class="checkin-reward-card ${done?"is-claimed":active?"is-active":"is-locked"} ${i===6?"is-jackpot":""}"><span class="checkin-day-label">DAY ${i+1}</span>${done?'<span class="checkin-state-icon">✓</span>':active?'<span class="checkin-claim-pill">CLAIM</span>':'<span class="checkin-lock">🔒</span>'}<strong class="checkin-reward-value">${num(v)} <small>coins</small></strong>${i===6?'<span class="checkin-jackpot-art">🎁</span>':""}</article>`};
-  return `${screenTitle("Daily Check-in","Build your streak. Collect your Gold Leaf Coins.")}<section class="checkin-hero"><div class="checkin-hero-copy"><span class="checkin-streak-pill">🔥 ${streak} Day Streak</span><h2>${claimed?"Streak secured!":"Your next reward awaits"}</h2><p>${claimed?'<span id="checkin-countdown">Next reward in 00:00:00</span>':"Show up today and keep your streak growing."}</p></div><div class="checkin-hero-art"><img src="/assets/leaf-coin-gold.webp" alt="" width="86" height="86"></div></section><section class="checkin-rewards-section"><div class="checkin-section-heading"><div><span class="eyebrow">YOUR REWARD PATH</span><h2>7-Day Streak Rewards</h2></div><span class="checkin-cycle-tag">DAY ${activeIndex+1} OF 7</span></div><div class="checkin-reward-grid">${rewards.slice(0,7).map((v,i)=>dayCard(v,i)).join("")}</div><p class="checkin-rule-note">Rewards repeat every seven consecutive days. Missed days restart your streak.</p><button class="btn checkin-claim-cta" data-action="claim-daily" ${claimed?"disabled":""}>${claimed?"✓ Claimed • Come back tomorrow":"Check In Now!"}</button><button type="button" class="checkin-history-pill" data-action="checkin-history-open"><span class="checkin-history-icon">↻</span> Check-in History <span class="checkin-history-arrow">›</span></button></section>`;
+  return `${screenTitle("Daily Check-in","Build your streak. Collect your Gold Leaf Coins.")}<section class="checkin-hero"><div class="checkin-hero-copy"><span class="checkin-streak-pill">🔥 ${streak} Day Streak</span><h2>${claimed?"Streak secured!":"Your next reward awaits"}</h2><p>${claimed?'Next reward in <span id="checkin-countdown">00:00:00</span>':"Show up today and keep your streak growing."}</p></div><div class="checkin-hero-art"><img src="/assets/leaf-coin-gold.webp" alt="" width="86" height="86"></div></section><section class="checkin-rewards-section"><div class="checkin-section-heading"><div><span class="eyebrow">YOUR REWARD PATH</span><h2>7-Day Streak Rewards</h2></div><span class="checkin-cycle-tag">DAY ${activeIndex+1} OF 7</span></div><div class="checkin-reward-grid">${rewards.slice(0,7).map((v,i)=>dayCard(v,i)).join("")}</div><p class="checkin-rule-note">Rewards repeat every seven consecutive days. Missed days restart your streak.</p><button class="btn checkin-claim-cta" data-action="claim-daily" ${claimed?"disabled":""}>${claimed?"✓ Claimed • Come back tomorrow":"Check In Now!"}</button><button type="button" class="checkin-history-pill" data-action="checkin-history-open"><span class="checkin-history-icon">↻</span> Check-in History <span class="checkin-history-arrow">›</span></button></section>`;
 }
 
 function renderSpin(){
@@ -1090,6 +1094,24 @@ function render(){
   if(state.view==="surveys"){root.innerHTML='<div class="app-shell leaf-app" data-view="surveys">'+renderScreen()+'</div>';return}
   if(state.view==="wallet-withdrawals"||state.view==="wallet-coins"){root.innerHTML='<div class="app-shell leaf-app wallet-history-page-shell" data-view="'+state.view+'"><main class="wallet-history-page-main">'+renderScreen()+'</main></div>';return}
   root.innerHTML='<div class="app-shell leaf-app" data-view="'+state.view+'">'+header()+'<main>'+renderScreen()+'</main>'+bottom()+modalHtml()+'</div>';
+  if(state.view==="checkin"){
+    const tickCheckin=()=>{
+      const el=document.getElementById("checkin-countdown");
+      if(!el)return;
+      const now=new Date();
+      const istMs=now.getTime()+(5.5*3600000);
+      const istDate=new Date(istMs);
+      const nextMidIstMs=Date.UTC(istDate.getUTCFullYear(),istDate.getUTCMonth(),istDate.getUTCDate()+1,0,0,0);
+      const remMs=Math.max(0,nextMidIstMs-istMs);
+      const h=String(Math.floor(remMs/3600000)).padStart(2,"0");
+      const m=String(Math.floor((remMs%3600000)/60000)).padStart(2,"0");
+      const s=String(Math.floor((remMs%60000)/1000)).padStart(2,"0");
+      el.textContent=`${h}:${m}:${s}`;
+    };
+    tickCheckin();
+    if(window.__leafCheckinTimer)clearInterval(window.__leafCheckinTimer);
+    window.__leafCheckinTimer=setInterval(tickCheckin,1000);
+  }
 }
 
 /* 10-Second Reward Confirmed Bottom Sheet */
@@ -1120,7 +1142,11 @@ async function runRewardAction(action,extra={}){
     else if(action==="spin"){
       if(state.spinInProgress)return;
       state.spinInProgress=true;
-      const r=await postAction("spin"),visualOrder=[1,5,10,15,20,30],idx=visualOrder.indexOf(Number(r.coins)),wheel=document.getElementById("spin-wheel");
+      const r=await postAction("spin");
+      state.data.today.spin_used=Math.min(5,Number(state.data.today.spin_used||0)+1);
+      state.data.wallet.balance=Number(state.data.wallet.balance||0)+Number(r.coins||0);
+      state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+Number(r.coins||0);
+      const visualOrder=[1,5,10,15,20,30],idx=visualOrder.indexOf(Number(r.coins)),wheel=document.getElementById("spin-wheel");
       if(wheel&&idx!==-1){
         const nextRot=state.currentRotation+(6*360)+(((-90-(-60+idx*60))-(state.currentRotation%360)+360)%360);
         wheel.style.transition="transform 3.5s cubic-bezier(0.15, 0.85, 0.25, 1)";
@@ -1129,8 +1155,19 @@ async function runRewardAction(action,extra={}){
         state.currentRotation=nextRot;try{localStorage.setItem("leaf_spin_current_rotation",String(nextRot))}catch(e){}
       }
       state.spinInProgress=false;startUnifiedCooldown(r.coins,"spin","Coins");refresh().catch(()=>{});
-    }else if(action==="scratch"){const r=await postAction("scratch");revealScratch(r.coins);startUnifiedCooldown(r.coins,"scratch","Coins");refresh().catch(()=>{})}
-    else if(action==="seed_claim"){await postAction("seed_claim",extra);startUnifiedCooldown(1,"quiz-seed","Leaf");refresh().catch(()=>{})}
+    }else if(action==="scratch"){
+      const r=await postAction("scratch");
+      state.data.today.scratch_used=Math.min(5,Number(state.data.today.scratch_used||0)+1);
+      state.data.wallet.balance=Number(state.data.wallet.balance||0)+Number(r.coins||0);
+      state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+Number(r.coins||0);
+      revealScratch(r.coins);startUnifiedCooldown(r.coins,"scratch","Coins");refresh().catch(()=>{});
+    }
+    else if(action==="seed_claim"){
+      await postAction("seed_claim",extra);
+      const nextSeed=Math.min(11,Number(state.data.engagement?.seed_count||0)+1);
+      state.data.engagement.seed_count=nextSeed;
+      startUnifiedCooldown(1,"quiz-seed","Leaf");refresh().catch(()=>{});
+    }
     else if(action==="quiz_answer"){const r=await postAction("quiz_answer",extra);toast(r.correct?"Correct! Claim your +1 Leaf.":"Not quite — try again.");render()}
   }catch(e){state.spinInProgress=false;toast(e.message)}
 }
@@ -1265,7 +1302,12 @@ root.addEventListener("click",async e=>{
   else if(a==="telegram-open"){window.open(state.data.settings.telegram_channel_url||"https://t.me/LeafEarnOfficial","_blank");setTimeout(()=>{state.telegramReady=true;render()},5000)}
   else if(a==="telegram-claim"){try{await postAction("telegram_claim");toast("Telegram bonus claimed · +10 coins");await refresh()}catch(err){toast(err.message)}}
   else if(a==="copy-code"){await navigator.clipboard.writeText(state.data.user.referral_code);toast("Referral code copied.")}
-  else if(a==="copy-link"){const url="https://leaf-earn-1.web.app/login.html?ref="+encodeURIComponent(state.data.user.referral_code);await navigator.clipboard.writeText(url);toast("Link Copied!")}
+  else if(a==="copy-link"){
+    const baseApk=String(state.data.settings?.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk").trim();
+    const sep=baseApk.includes("?")?"&":"?";
+    const url=baseApk+sep+"ref="+encodeURIComponent(state.data.user.referral_code);
+    await navigator.clipboard.writeText(url);toast("Link Copied!");
+  }
   else if(a==="wallet-method"){state.walletMethod=b.dataset.method==="upi"?"upi":"google_play";render()}
   else if(a==="wallet-history-open"){state.walletHistoryFilter="all";state.view=b.dataset.history==="coins"?"wallet-coins":"wallet-withdrawals";pushScreenHistory(state.view,"wallet");render()}
   else if(a==="wallet-history-back"){state.view="wallet";render()}
