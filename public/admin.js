@@ -400,12 +400,15 @@ async function importHatchableCsv(file) {
       if (coinDelta > 0) st.posCoins += coinDelta;
       if (createdAt && createdAt < st.createdAt) st.createdAt = createdAt;
 
+      const titleDesc = String(r["title / description"] || r.title || r.description || activityType).trim();
+      const balAfter = r["balance after"] !== undefined && r["balance after"] !== "" ? parseCoinNum(r["balance after"]) : null;
       txnOps.push({
         ref: fb.doc(fb.db, "users", targetUid, "transactions", txDocId),
         data: {
-          title: activityType,
+          title: titleDesc,
           activity_type: activityType,
           amount: coinDelta,
+          ...(balAfter !== null ? { balance_after: balAfter } : {}),
           status,
           source: String(r.source || "hatchable_csv").trim(),
           reference: String(r.reference || rawTxnId).replace(/^'+/, "").trim(),
@@ -448,6 +451,70 @@ async function importAdminSnapshotJson(file) {
     const fb = await getFb();
     const data = JSON.parse(await file.text());
     let count = 0;
+    const emailToUid = new Map();
+    state.data.users.forEach(u => { if (u.email) emailToUid.set(u.email.toLowerCase(), u.user_id); });
+
+    if (Array.isArray(data.users)) {
+      const userOps = [];
+      for (const u of data.users) {
+        const email = String(u.email || "").trim().toLowerCase();
+        const rawUid = String(u.uid || u.user_id || u.id || "").trim();
+        if (!email && !rawUid) continue;
+        const coins = parseCoinNum(u.coins ?? u.balance ?? 0);
+        const lifetime = parseCoinNum(u.lifetime_earned ?? u.lifetime ?? coins);
+        if (coins <= 0 && lifetime <= 0 && !Array.isArray(data.transactions)) continue;
+        const targetUid = (email && emailToUid.get(email)) || ("migrated_" + safeDocId(email || rawUid));
+        if (email) emailToUid.set(email, targetUid);
+        const cleanUser = { ...u };
+        delete cleanUser.id;
+        delete cleanUser.uid;
+        delete cleanUser.user_id;
+        userOps.push({
+          ref: fb.doc(fb.db, "users", targetUid),
+          data: {
+            ...cleanUser,
+            email,
+            coins,
+            lifetime_earned: Math.max(coins, lifetime),
+            xp: parseCoinNum(u.xp ?? Math.max(coins, lifetime)),
+            streak: Number(u.streak || 0),
+            account_status: u.account_status || "active",
+            migrated_from_hatchable: true
+          }
+        });
+        count++;
+      }
+      await commitOpsInChunks(fb, userOps);
+    }
+
+    if (Array.isArray(data.transactions)) {
+      const txnOps = [];
+      for (const t of data.transactions) {
+        const email = String(t.email || "").trim().toLowerCase();
+        const rawUid = String(t.uid || t.user_id || "").trim();
+        const targetUid = (email && emailToUid.get(email)) || (rawUid ? "migrated_" + safeDocId(rawUid) : "");
+        if (!targetUid) continue;
+        const amt = parseCoinNum(t.amount ?? t.coins ?? 0);
+        const createdAt = String(t.created_at || t.utc_timestamp || new Date().toISOString()).trim();
+        const rawTxId = String(t.transaction_id || t.id || t.reference || "").trim();
+        const txDocId = safeDocId(rawTxId || `${email}_${createdAt}_${amt}`);
+        txnOps.push({
+          ref: fb.doc(fb.db, "users", targetUid, "transactions", txDocId),
+          data: {
+            title: String(t.title || t.description || t.activity_type || "Coin activity").trim(),
+            activity_type: String(t.activity_type || t.title || "Coin activity").trim(),
+            amount: amt,
+            balance_after: t.balance_after !== undefined ? parseCoinNum(t.balance_after) : null,
+            status: String(t.status || "completed").trim(),
+            source: String(t.source || "hatchable_json").trim(),
+            reference: String(t.reference || rawTxId).trim(),
+            created_at: createdAt
+          }
+        });
+        count++;
+      }
+      await commitOpsInChunks(fb, txnOps);
+    }
 
     if (Array.isArray(data.packages)) {
       for (const p of data.packages) {
