@@ -155,7 +155,7 @@ async function load() {
       is_verified_creator: u.is_verified_creator === true,
       recent_referrals_7d: Number(u.recent_referrals_7d || 0),
       created_at: u.created_at || ""
-    })).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    })).sort((a, b) => (new Date(b.created_at || 0).getTime() || 0) - (new Date(a.created_at || 0).getTime() || 0));
 
     const redemptions = redemptionsRaw
       .map(r => ({
@@ -164,7 +164,7 @@ async function load() {
         username: r.username || r.email || "Leaf user",
         status: r.status || "pending"
       }))
-      .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      .sort((a, b) => (new Date(b.created_at || 0).getTime() || 0) - (new Date(a.created_at || 0).getTime() || 0));
 
     const promo_codes = promoCodesRaw.map(p => ({
       ...p,
@@ -234,7 +234,7 @@ async function load() {
         });
       }
     }));
-    const rankPrize = (r, c) => Number(c || 0) < 150 ? 0 : (r === 1 ? 800 : r === 2 ? 600 : r === 3 ? 500 : (r === 4 || r === 5) ? 300 : (r === 6 || r === 7) ? 200 : (r >= 8 && r <= 10) ? 100 : 0);
+    const rankPrize = (r, c) => Number(c || 0) < 100 ? 0 : (r === 1 ? 800 : r === 2 ? 600 : r === 3 ? 500 : (r === 4 || r === 5) ? 300 : (r === 6 || r === 7) ? 200 : (r >= 8 && r <= 10) ? 100 : 0);
     const standings = weeklyScored
       .sort((a, b) => b.coins - a.coins)
       .slice(0, 10)
@@ -452,7 +452,9 @@ async function importAdminSnapshotJson(file) {
   if (!file) return;
   try {
     const fb = await getFb();
-    const data = JSON.parse(await file.text());
+    message("Reading & syncing JSON backup…", true);
+    const parsed = JSON.parse(await file.text());
+    const data = Array.isArray(parsed) ? { users: parsed } : (parsed.data && typeof parsed.data === "object" ? parsed.data : parsed);
     let count = 0;
     const emailToUid = new Map();
     state.data.users.forEach(u => { if (u.email) emailToUid.set(u.email.toLowerCase(), u.user_id); });
@@ -465,7 +467,7 @@ async function importAdminSnapshotJson(file) {
         if (!email && !rawUid) continue;
         const coins = parseCoinNum(u.coins ?? u.balance ?? 0);
         const lifetime = parseCoinNum(u.lifetime_earned ?? u.lifetime ?? coins);
-        if (coins <= 0 && lifetime <= 0 && !Array.isArray(data.transactions)) continue;
+        if (coins <= 0 && lifetime <= 0 && !emailToUid.has(email) && !Array.isArray(data.transactions)) continue;
         const targetUid = (email && emailToUid.get(email)) || ("migrated_" + safeDocId(email || rawUid));
         if (email) emailToUid.set(email, targetUid);
         const cleanUser = { ...u };
@@ -673,13 +675,15 @@ async function showUserHistory(userId) {
   try {
     const fb = await getFb();
     const u = state.data.users.find(x => x.user_id === userId) || {};
-    const snap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", userId, "transactions"), fb.orderBy("created_at", "desc")));
-    const rows = snap.docs.map(d => {
-      const t = d.data();
+    const snap = await fb.getDocs(fb.collection(fb.db, "users", userId, "transactions"));
+    const sortedDocs = snap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+    const rows = sortedDocs.map(t => {
       const amount = Number(t.amount || 0);
-      return `<tr><td>${dateIST(t.created_at)}</td><td><b>${esc(t.title || "Coin activity")}</b></td><td style="font-weight:800;color:${amount < 0 ? "#b42318" : "#16803d"};white-space:nowrap">${amount > 0 ? "+" : ""}${num(amount)}</td><td>${esc(t.status || "completed")}</td></tr>`;
+      return `<tr><td>${dateIST(t.created_at)}</td><td><b>${esc(t.title || t.activity_type || "Coin activity")}</b><small style="display:block;color:var(--muted)">${esc(t.activity_type || "")}</small></td><td style="font-weight:800;color:${amount < 0 ? "#b42318" : "#16803d"};white-space:nowrap">${amount > 0 ? "+" : ""}${num(amount)}</td><td>${esc(t.status || "completed")}</td></tr>`;
     }).join("");
-    const markup = `<div id="user-history-overlay" style="position:fixed;inset:0;z-index:10000;background:rgba(10,20,14,.62);display:flex;justify-content:flex-end"><section role="dialog" aria-modal="true" style="width:min(760px,100%);height:100%;overflow:auto;background:#fff;padding:22px;box-shadow:-12px 0 40px rgba(0,0,0,.2)"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="eyebrow">MANAGEMENT · USERS</div><h2 style="margin:5px 0">Coin transaction history</h2><p style="margin:0;color:var(--muted)">${esc(u.username || u.name || "Leaf user")} · ${esc(userId)}</p></div><button class="btn btn-line btn-sm" data-admin="history-close">Close</button></div><div style="margin:16px 0" class="notice">Recorded coin activity · Chronological order · All timestamps in IST</div>${table(["Date & time (IST)", "Activity", "Coins", "Status"], rows || '<tr><td colspan="4">No coin transactions found for this user.</td></tr>')}</section></div>`;
+    const markup = `<div id="user-history-overlay" style="position:fixed;inset:0;z-index:10000;background:rgba(10,20,14,.62);display:flex;justify-content:flex-end"><section role="dialog" aria-modal="true" style="width:min(820px,100%);height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#fff;padding:22px 18px 80px;box-shadow:-12px 0 40px rgba(0,0,0,.2)"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px"><div><div class="eyebrow">MANAGEMENT · USERS</div><h2 style="margin:5px 0">Coin transaction history (${num(sortedDocs.length)})</h2><p style="margin:0;color:var(--muted)">${esc(u.username || u.name || "Leaf user")} · ${esc(userId)}</p></div><button class="btn btn-line btn-sm" data-admin="history-close">Close</button></div><div style="margin:14px 0" class="notice">Showing all ${num(sortedDocs.length)} recorded coin transactions · Chronological order · All timestamps in IST</div>${table(["Date & time (IST)", "Activity", "Coins", "Status"], rows || '<tr><td colspan="4">No coin transactions found for this user.</td></tr>')}</section></div>`;
     document.getElementById("user-history-overlay")?.remove();
     root.insertAdjacentHTML("beforeend", markup);
   } catch (e) {
@@ -771,7 +775,7 @@ function migrationPanel() {
 
 function overview() {
   const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
-  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 150 weekly eligible coins)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm ${c.contest_ended ? "" : "btn-line"}" data-admin="distribute-top10" ${c.contest_ended ? "" : "disabled title='Unlocks automatically after Saturday 11:59 PM IST'"}>${c.contest_ended ? "Distribute Top 10 Prizes" : "Contest Active · Unlocks Sat 11:59 PM IST"}</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
+  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 100 weekly eligible coins)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm ${c.contest_ended ? "" : "btn-line"}" data-admin="distribute-top10" ${c.contest_ended ? "" : "disabled title='Unlocks automatically after Saturday 11:59 PM IST'"}>${c.contest_ended ? "Distribute Top 10 Prizes" : "Contest Active · Unlocks Sat 11:59 PM IST"}</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
   return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${migrationPanel()}${contest}${dataIntegrity()}`;
 }
 
@@ -1045,8 +1049,8 @@ function render() {
 }
 
 root.addEventListener("change", async e => {
-  if (e.target?.id === "hatchable-csv-file") { await importHatchableCsv(e.target.files?.[0]); return; }
-  if (e.target?.id === "admin-json-file") { await importAdminSnapshotJson(e.target.files?.[0]); return; }
+  if (e.target?.id === "hatchable-csv-file") { const f = e.target.files?.[0]; e.target.value = ""; await importHatchableCsv(f); return; }
+  if (e.target?.id === "admin-json-file") { const f = e.target.files?.[0]; e.target.value = ""; await importAdminSnapshotJson(f); return; }
   if (e.target?.id === "cpx-logo-file") { await uploadCpxLogo(e.target.files?.[0]); return; }
   if (e.target?.id === "task-image-file") { await uploadTaskImage(e.target.files?.[0]); return; }
   if (e.target.matches("[data-admin-config]")) {
