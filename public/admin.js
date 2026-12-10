@@ -452,7 +452,7 @@ async function importAdminSnapshotJson(file) {
   if (!file) return;
   try {
     const fb = await getFb();
-    message("Reading & syncing JSON backup…", true);
+    const stEl=document.getElementById("live-import-status");if(stEl)stEl.textContent="Reading JSON file…";message("Reading & syncing JSON backup…", true);
     const parsed = JSON.parse(await file.text());
     const data = Array.isArray(parsed) ? { users: parsed } : (parsed.data && typeof parsed.data === "object" ? parsed.data : parsed);
     let count = 0;
@@ -593,7 +593,7 @@ async function importAdminSnapshotJson(file) {
     }
 
     await logAudit(fb, "admin_snapshot_import", "system", file.name, { count });
-    message(`Admin data imported (${count} items synced)!`, true);
+    const stEl2=document.getElementById("live-import-status");if(stEl2)stEl2.textContent=`Imported ${count} items successfully!`;message(`Admin data imported (${count} items synced)!`, true);
     await load();
   } catch (err) {
     message("JSON Import Error: " + (err.message || "Invalid JSON"));
@@ -767,6 +767,7 @@ function migrationPanel() {
       <div class="field"><label>1. Import Hatchable Users &amp; History (CSV)</label><input id="hatchable-csv-file" type="file" accept=".csv,text/csv"><small>Supports Hatchable exported user/history CSV files.</small></div>
       <div class="field"><label>2. Import Admin &amp; App Data (JSON)</label><input id="admin-json-file" type="file" accept=".json,application/json"><small>Restores packages, promo codes, tasks, redemptions &amp; settings.</small></div>
     </div>
+    <div id="live-import-status" style="margin:10px 0;padding:10px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12.5px;font-weight:700">Live Sync Status: Ready · Current Users: ${num(state.data?.users?.length || 0)}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
       <button type="button" class="btn btn-sm" data-admin="export-full-backup">Download Full Backup JSON</button>
     </div>

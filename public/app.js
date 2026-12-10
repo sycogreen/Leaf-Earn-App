@@ -246,7 +246,7 @@ async function loadFromFirestore(uid){
   const [txSnap,redSnap,refSnap,annSnap,userNotifSnap,taskSnap,pkgSnap,setSnap,chkSnap]=await Promise.all([
     fb.getDocs(fb.query(fb.collection(fb.db,"users",uid,"transactions"),fb.orderBy("created_at","desc"),fb.limit(25))).catch(()=>({docs:[]})),
     fb.getDocs(fb.query(fb.collection(fb.db,"redemptions"),fb.where("uid","==",uid))).catch(()=>({docs:[]})),
-    fb.getDocs(fb.query(fb.collection(fb.db,"referrals"),fb.where("referrer_uid","==",uid))).catch(()=>({docs:[]})),
+    fb.getDocs(fb.collection(fb.db,"referrals")).catch(()=>({docs:[]})),
     fb.getDocs(fb.query(fb.collection(fb.db,"announcements"),fb.orderBy("created_at","desc"),fb.limit(15))).catch(()=>({docs:[]})),
     fb.getDocs(fb.query(fb.collection(fb.db,"users",uid,"notifications"),fb.orderBy("created_at","desc"),fb.limit(30))).catch(()=>({docs:[]})),
     fb.getDocs(fb.collection(fb.db,"tasks")).catch(()=>({docs:[]})),
@@ -260,7 +260,8 @@ async function loadFromFirestore(uid){
 
   const transactions=txSnap.docs.map(d=>({id:d.id,description:d.data().title,...d.data()}));
   const redemptions=redSnap.docs.map(d=>({id:d.id,...d.data()}));
-  const referrals=refSnap.docs.map(d=>({id:d.id,...d.data()}));
+  const myMigUid=u.migrated_from_doc?u.migrated_from_doc.replace(/^migrated_/,""):"";
+  const referrals=refSnap.docs.map(d=>({id:d.id,...d.data()})).filter(r=>r.referrer_uid===uid||(myMigUid&&r.referrer_uid===myMigUid)||(u.email&&String(r.referrer_email||"").toLowerCase()===String(u.email).toLowerCase()));
   const globalNotifs=annSnap.docs.map(d=>({id:"ann_"+d.id,title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:false,screen:"home"}));
   const personalNotifs=userNotifSnap.docs.map(d=>{seenSystemNotifIds.add(d.id);return {id:d.id,title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:!!d.data().is_read,code:d.data().code||"",screen:d.data().screen||"wallet"}});
   const notifications=[...personalNotifs,...globalNotifs].sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
@@ -299,7 +300,7 @@ async function loadFromFirestore(uid){
     account:{email:u.email,created_at:u.created_at},
     profile:{
       user_id:uid,
-      display_name:u.name||"Leaf User",
+      display_name:u.name||(u.username?String(u.username).replace(/^@+/, ""):(u.email?u.email.split("@")[0]:"Leaf User")),
       username:u.username||"@leaf_user",
       bio:u.bio||"",
       avatar_id:u.avatar_id||"leaf_striker",
@@ -325,7 +326,7 @@ async function loadFromFirestore(uid){
   const currentQuiz=state.data?.quizzes?.[0]||generateMathQuestion((u.seed_count||0)+1);
   return {
     rawUser:u,
-    user:{id:uid,name:u.name,email:u.email,referral_code:u.referral_code,age_verified:true,telegram_joined:!!u.telegram_joined,equipped_theme_id:u.equipped_theme_id||"classic_white_lime",preferences:{}},
+    user:{id:uid,name:u.name||(u.username?String(u.username).replace(/^@+/, ""):(u.email?u.email.split("@")[0]:"Leaf User")),email:u.email,referral_code:u.referral_code,age_verified:true,telegram_joined:!!u.telegram_joined,equipped_theme_id:u.equipped_theme_id||"classic_white_lime",preferences:{}},
     wallet:{balance:Number(u.coins||0),lifetime_earned:Number(u.lifetime_earned||0)},
     current_streak:Number(u.streak||0),
     today:{checkin_claimed:u.last_checkin_date===todayStr,spin_used:Number(u.spin_used||0),scratch_used:Number(u.scratch_used||0),ads_used:Number(u.ads_used||0)},
@@ -388,7 +389,7 @@ async function openPublicProfile(username="",userId=""){
     const followingList=Array.isArray(state.data?.rawUser?.following_uids)?state.data.rawUser.following_uids:[];
     state.publicProfile={
       user_id:u.id,
-      display_name:u.name||"Leaf User",
+      display_name:u.name||(u.username?String(u.username).replace(/^@+/, ""):(u.email?u.email.split("@")[0]:"Leaf User")),
       username:u.username||("@"+(u.name||"leaf_user").toLowerCase().replace(/\s+/g,"")),
       bio:u.bio||"",
       avatar_id:u.avatar_id||"leaf_striker",
@@ -432,6 +433,11 @@ async function postAction(action,extra={}){
       await fb.updateDoc(userRef,{coins:fb.increment(reward),lifetime_earned:fb.increment(reward),xp:fb.increment(reward),streak:nextStreak,last_checkin_date:todayStr});
       await fb.addDoc(fb.collection(fb.db,"users",uid,"checkins"),{checkin_date:todayStr,day_number:nextStreak,reward_coins:reward,created_at:new Date().toISOString()});
       await recordTx(`Daily Check-in (Day ${nextStreak})`,reward);
+      state.data.current_streak=nextStreak;
+      state.data.today.checkin_claimed=true;
+      state.data.rawUser.streak=nextStreak;
+      state.data.rawUser.last_checkin_date=todayStr;
+      if(state.profile?.stats)state.profile.stats.current_streak=nextStreak;
       return {ok:true,reward};
     }
     if(action==="spin"){
@@ -683,7 +689,7 @@ function renderHome(){
   ];
   const nextPackage=[...d.packages].filter(p=>Number(p.coins_required)>Number(d.wallet.balance)).sort((a,b)=>Number(a.coins_required)-Number(b.coins_required))[0]||null;
   const target=Number(nextPackage?.coins_required||0),remaining=Math.max(0,target-Number(d.wallet.balance||0)),progress=target?Math.min(100,Number(d.wallet.balance||0)/target*100):0;
-  return `<div class="greeting"><h1>Hello, ${esc(d.user.name)}</h1></div>
+  return `<div class="greeting"><h1>Hello, ${esc(state.profile?.profile?.display_name||d.user.name||"Leaf User")}</h1></div>
   <section class="hero home-hero-compact"><div class="home-hero-layout"><div class="hero-copy"><div class="home-hero-streak">🔥 ${streak} day streak</div><h2>Daily Rewards &amp; Streaks</h2><p>Check in daily, climb the leaderboard &amp; unlock gift cards.</p><button class="btn btn-light ${d.today.checkin_claimed?"hero-reward-claimed":""}" data-action="open" data-screen="checkin">${d.today.checkin_claimed?"Today's reward claimed ✓":"Claim Daily Reward"}</button><div class="contest-home-badge" data-action="open" data-screen="leaderboard">🏆 Weekly Contest · Win up to 800 Coins</div></div><div class="home-hero-gift" aria-hidden="true"><span class="home-hero-gift-emoji">🎁</span></div></div></section>
   <section class="goal-strip goal-strip-link cursor-pointer" data-tab="wallet" role="button" tabindex="0"><div class="goal-top"><span>YOUR NEXT REWARD</span><b>${remaining?num(remaining)+" coins to go":"Reward goal reached"}</b></div><div class="goal-track"><i style="width:${progress}%"></i></div><small>${target?"Next milestone: ₹"+num(nextPackage.value_inr)+" · "+num(target)+" coins":"All listed rewards are unlocked"}</small></section>
   <div class="section-head"><div><h2>Ways to earn</h2></div></div>
@@ -777,7 +783,7 @@ async function loadLeaderboard(){
         const tier=computeTier(u.xp||u.lifetime_earned||0);
         scored.push({
           profile_user_id:id,
-          display_name:u.name||"Leaf User",
+          display_name:u.name||(u.username?String(u.username).replace(/^@+/, ""):(u.email?u.email.split("@")[0]:"Leaf User")),
           profile_username:u.username||"@leaf_user",
           weekly_coins:wkCoins,
           qualified:wkCoins>=100,
@@ -933,7 +939,9 @@ function renderLegal(screen){
 }
 
 function renderCheckin(){
-  const d=state.data,streak=checkinStreak(),claimed=!!d.today.checkin_claimed,rewards=Array.isArray(d.settings?.checkin_rewards)?d.settings.checkin_rewards:CHECKIN_REWARDS,cycleDay=streak>0?((streak-1)%7)+1:0,activeIndex=claimed?Math.max(0,cycleDay-1):streak%7;
+  const d=state.data,streak=checkinStreak(),claimed=!!d.today.checkin_claimed,rewards=Array.isArray(d.settings?.checkin_rewards)?d.settings.checkin_rewards:CHECKIN_REWARDS;
+  // streak=10 & not claimed today -> (10-1)%7 = 2 -> Days 1..3 (idx 0,1,2) claimed, Day 4 (idx 3) ready to CLAIM!
+  const activeIndex=streak>0?((streak-1)%7+(claimed?0:1))%7:0;
   const dayCard=(v,i)=>{const done=claimed?i<=activeIndex:i<activeIndex,active=!claimed&&i===activeIndex;return `<article class="checkin-reward-card ${done?"is-claimed":active?"is-active":"is-locked"} ${i===6?"is-jackpot":""}"><span class="checkin-day-label">DAY ${i+1}</span>${done?'<span class="checkin-state-icon">✓</span>':active?'<span class="checkin-claim-pill">CLAIM</span>':'<span class="checkin-lock">🔒</span>'}<strong class="checkin-reward-value">${num(v)} <small>coins</small></strong>${i===6?'<span class="checkin-jackpot-art">🎁</span>':""}</article>`};
   return `${screenTitle("Daily Check-in","Build your streak. Collect your Gold Leaf Coins.")}<section class="checkin-hero"><div class="checkin-hero-copy"><span class="checkin-streak-pill">🔥 ${streak} Day Streak</span><h2>${claimed?"Streak secured!":"Your next reward awaits"}</h2><p>${claimed?'<span id="checkin-countdown">Next reward in 00:00:00</span>':"Show up today and keep your streak growing."}</p></div><div class="checkin-hero-art"><img src="/assets/leaf-coin-gold.webp" alt="" width="86" height="86"></div></section><section class="checkin-rewards-section"><div class="checkin-section-heading"><div><span class="eyebrow">YOUR REWARD PATH</span><h2>7-Day Streak Rewards</h2></div><span class="checkin-cycle-tag">DAY ${activeIndex+1} OF 7</span></div><div class="checkin-reward-grid">${rewards.slice(0,7).map((v,i)=>dayCard(v,i)).join("")}</div><p class="checkin-rule-note">Rewards repeat every seven consecutive days. Missed days restart your streak.</p><button class="btn checkin-claim-cta" data-action="claim-daily" ${claimed?"disabled":""}>${claimed?"✓ Claimed • Come back tomorrow":"Check In Now!"}</button><button type="button" class="checkin-history-pill" data-action="checkin-history-open"><span class="checkin-history-icon">↻</span> Check-in History <span class="checkin-history-arrow">›</span></button></section>`;
 }
@@ -1395,7 +1403,25 @@ root.addEventListener("submit",async e=>{
         name_style_id:tierAllowed(nameStyleTier[chosenNameStyle]||"bronze")?chosenNameStyle:(p.name_style_id||"classic_forest"),
         featured_badge_ids:featured
       });
-      state.modal="";toast("Profile customisation applied.");await refresh();
+      if(state.profile?.profile){
+        Object.assign(state.profile.profile,{
+          display_name:displayName,
+          username,
+          bio:String(form.get("bio")||"").trim(),
+          avatar_id:String(form.get("avatar_id")||p.avatar_id||"leaf_striker"),
+          equipped_frame_id:tierAllowed(frameTier[chosenFrame]||"bronze")?chosenFrame:(p.equipped_frame_id||"bronze_basic"),
+          equipped_theme_id:tierAllowed(themeTier[chosenTheme]||"bronze")?chosenTheme:(p.equipped_theme_id||"classic_white_lime"),
+          profile_banner_id:tierAllowed(bannerTier[chosenBanner]||"bronze")?chosenBanner:(p.profile_banner_id||"soft_mint_wave"),
+          name_style_id:tierAllowed(nameStyleTier[chosenNameStyle]||"bronze")?chosenNameStyle:(p.name_style_id||"classic_forest"),
+          featured_badge_ids:featured
+        });
+      }
+      if(state.data?.user)state.data.user.name=displayName;
+      if(state.data?.rawUser)Object.assign(state.data.rawUser,{name:displayName,username,bio:String(form.get("bio")||"").trim()});
+      state.modal="";
+      render();
+      toast("Profile saved!");
+      refresh().catch(()=>{});
     }catch(err){
       toast(err.message);
       if(btn){btn.disabled=false;btn.textContent="Apply Changes"}
