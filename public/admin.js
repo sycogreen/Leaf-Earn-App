@@ -155,7 +155,7 @@ async function load() {
       is_verified_creator: u.is_verified_creator === true,
       recent_referrals_7d: Number(u.recent_referrals_7d || 0),
       created_at: u.created_at || ""
-    }));
+    })).sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
 
     const redemptions = redemptionsRaw
       .map(r => ({
@@ -210,13 +210,14 @@ async function load() {
       const rawType = String(t.activity_type || t.title || "").toLowerCase().trim();
       const ref = String(t.reference || "").toLowerCase().trim();
       const text = rawType + " " + ref;
-      if (/contest|prize|achievement|milestone|promo|refund|signup_bonus|referral_signup/.test(text)) return false;
+      if (/contest|prize|achievement|milestone|promo|refund/.test(text)) return false;
+      if (rawType === "signup_bonus") return false;
       if (rawType === "admin_adjustment" || rawType.includes("admin")) return /referral/.test(text);
-      return /(daily_checkin|check-in|checkin|spin|scratch|mystery|referral|offerwall|task|survey)/.test(text);
+      return /(daily_checkin|check-in|checkin|spin|scratch|mystery|referral|telegram|offerwall|task|survey)/.test(text);
     };
     const weeklyScored = [];
     await Promise.all(users.map(async u => {
-      const txSnap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", u.user_id, "transactions"), fb.orderBy("created_at", "desc"), fb.limit(150))).catch(() => ({ docs: [] }));
+      const txSnap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", u.user_id, "transactions"), fb.orderBy("created_at", "desc"))).catch(() => ({ docs: [] }));
       let wkCoins = 0;
       txSnap.docs.forEach(td => {
         const t = td.data();
@@ -263,7 +264,7 @@ async function load() {
       deletion_requests: deletionRequests,
       cpx_alerts: cpxAlerts.filter(a => !a.resolved),
       audit: auditLogs.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))),
-      contest: { week_start: "Current Active Cycle", standings },
+      contest: { week_start: new Date(startUtcMs).toISOString().slice(0, 10), ends_at: endUtcMs, contest_ended: Date.now() > endUtcMs, standings },
       cpx_surveys_enabled: settingsMap.cpx_surveys_enabled !== false,
       upi_payouts_enabled: settingsMap.upi_payouts_enabled !== false,
       app_tasks_enabled: settingsMap.app_tasks_enabled !== false,
@@ -370,10 +371,11 @@ async function importHatchableCsv(file) {
 
     for (const r of records) {
       const email = String(r.email || r["user email"] || "").trim().toLowerCase();
-      const rawUser = String(r.user || r.username || r.name || "").trim();
+      const cleanHandleRaw = String(r.username || r.user || r.name || "").replace(/^'+/, "").trim();
+      const cleanNameRaw = String(r.name || r["display name"] || r.user || "").replace(/^'+/, "").trim();
       const rawUid = String(r["user id"] || r.uid || "").replace(/^'+/, "").trim();
-      const username = rawUser.startsWith("@") ? rawUser : "@" + (rawUser || email.split("@")[0] || "leaf_user").replace(/[^a-zA-Z0-9_]/g, "");
-      const displayName = String(r.name || r["display name"] || rawUser.replace(/^@/, "") || email.split("@")[0] || "Leaf User").trim();
+      const username = cleanHandleRaw.startsWith("@") ? cleanHandleRaw : "@" + (cleanHandleRaw || email.split("@")[0] || "leaf_user").replace(/[^a-zA-Z0-9_]/g, "");
+      const displayName = (cleanNameRaw || cleanHandleRaw.replace(/^@+/, "") || email.split("@")[0] || "Leaf User").trim();
       const activityType = String(r["activity type"] || r.activity || r.type || r.title || "Coin activity").trim();
       const coinDelta = parseCoinNum(r.coins ?? r.amount ?? 0);
       const status = String(r.status || "completed").trim() || "completed";
@@ -397,7 +399,8 @@ async function importHatchableCsv(file) {
       }
       const st = userStats.get(targetUid);
       st.netCoins += coinDelta;
-      if (coinDelta > 0) st.posCoins += coinDelta;
+      const isRefund = /refund/i.test(activityType);
+      if (coinDelta > 0 && !isRefund) st.posCoins += coinDelta;
       if (createdAt && createdAt < st.createdAt) st.createdAt = createdAt;
 
       const titleDesc = String(r["title / description"] || r.title || r.description || activityType).trim();
@@ -553,9 +556,30 @@ async function importAdminSnapshotJson(file) {
       }
     }
     if (Array.isArray(data.referrals)) {
+      const creditedByReferrer = new Map();
+      if (Array.isArray(data.transactions)) {
+        data.transactions.forEach(t => {
+          const act = String(t.activity_type || t.title || "").toLowerCase();
+          const amt = parseCoinNum(t.amount ?? t.coins ?? 0);
+          if ((act.includes("referral_reward") || (act.includes("referral") && amt >= 200)) && amt >= 200) {
+            const key = String(t.email || t.uid || "").toLowerCase();
+            creditedByReferrer.set(key, (creditedByReferrer.get(key) || 0) + 1);
+          }
+        });
+      }
       for (const ref of data.referrals) {
         const id = String(ref.id || "ref_" + Date.now() + "_" + count);
-        await fb.setDoc(fb.doc(fb.db, "referrals", id), { ...ref, id }, { merge: true });
+        let st = String(ref.status || "pending").toLowerCase();
+        if (ref.rewarded === true || ref.rewarded_at) st = "rewarded";
+        if (st !== "rewarded" && Number(ref.checkin_days || 0) >= 3) {
+          const rKey = String(ref.referrer_email || ref.referrer_uid || "").toLowerCase();
+          const rem = creditedByReferrer.get(rKey) || 0;
+          if (rem > 0) {
+            st = "rewarded";
+            creditedByReferrer.set(rKey, rem - 1);
+          }
+        }
+        await fb.setDoc(fb.doc(fb.db, "referrals", id), { ...ref, id, status: st }, { merge: true });
         count++;
       }
     }
@@ -649,7 +673,7 @@ async function showUserHistory(userId) {
   try {
     const fb = await getFb();
     const u = state.data.users.find(x => x.user_id === userId) || {};
-    const snap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", userId, "transactions"), fb.orderBy("created_at", "desc"), fb.limit(50)));
+    const snap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", userId, "transactions"), fb.orderBy("created_at", "desc")));
     const rows = snap.docs.map(d => {
       const t = d.data();
       const amount = Number(t.amount || 0);
@@ -668,7 +692,7 @@ async function showAllUserHistory() {
     const fb = await getFb();
     allHistoryCache = [];
     for (const u of state.data.users) {
-      const snap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", u.user_id, "transactions"), fb.orderBy("created_at", "desc"), fb.limit(25))).catch(() => ({ docs: [] }));
+      const snap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", u.user_id, "transactions"), fb.orderBy("created_at", "desc"))).catch(() => ({ docs: [] }));
       snap.docs.forEach(d => {
         const t = d.data();
         allHistoryCache.push({
@@ -747,7 +771,7 @@ function migrationPanel() {
 
 function overview() {
   const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
-  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 150 weekly eligible coins)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm" data-admin="distribute-top10">Distribute Top 10 Prizes</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
+  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 150 weekly eligible coins)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm ${c.contest_ended ? "" : "btn-line"}" data-admin="distribute-top10" ${c.contest_ended ? "" : "disabled title='Unlocks automatically after Saturday 11:59 PM IST'"}>${c.contest_ended ? "Distribute Top 10 Prizes" : "Contest Active · Unlocks Sat 11:59 PM IST"}</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
   return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${migrationPanel()}${contest}${dataIntegrity()}`;
 }
 
@@ -879,10 +903,11 @@ function rewards() {
 
 function referralTracking() {
   const all = state.data.referrals || [];
-  const ready = all.filter(r => Number(r.checkin_days || 0) >= 3 && r.status !== "rewarded").length;
-  const flagged = all.filter(r => r.status === "rewarded").length;
+  const isCredited = r => r.status === "rewarded" || r.rewarded === true || !!r.rewarded_at;
+  const ready = all.filter(r => Number(r.checkin_days || 0) >= 3 && !isCredited(r)).length;
+  const flagged = all.filter(r => isCredited(r)).length;
   const rows = all.map(r => {
-    const days = Math.min(3, Number(r.checkin_days || 0)), credited = r.status === "rewarded", isReady = days >= 3 && !credited;
+    const days = Math.min(3, Number(r.checkin_days || 0)), credited = isCredited(r), isReady = days >= 3 && !credited;
     const progress = `<b>${days}/3</b><div style="height:7px;background:#e8eee7;border-radius:9px;overflow:hidden;margin-top:6px"><span style="display:block;width:${days / 3 * 100}%;height:100%;background:${days === 3 ? "#16803d" : "#91A98B"}"></span></div>`;
     return `<tr><td><b>${esc(r.referred_username || r.referred_uid || "User")}</b></td><td><b>${esc(r.referrer_uid || "—")}</b></td><td>${dateIST(r.created_at)}</td><td style="min-width:90px">${progress}</td><td>${credited ? '<span class="tag approved">Transaction verified</span>' : isReady ? '<span class="tag pending">Ready · 200 coins</span>' : '<span class="tag neutral">In progress</span>'}</td><td>${isReady ? `<button class="btn btn-sm" data-admin="referral-credit" data-id="${esc(r.id)}" data-referrer="${esc(r.referrer_uid)}">Credit 200 Coins</button>` : credited ? '<b style="color:#16803d">Transaction recorded</b>' : '<span style="color:var(--muted)">Waiting for 3/3</span>'}</td></tr>`;
   }).join("");

@@ -734,9 +734,10 @@ function isEligibleWeeklyTx(t){
   const rawType=String(t.activity_type||t.title||"").toLowerCase().trim();
   const ref=String(t.reference||"").toLowerCase().trim();
   const text=(rawType+" "+ref);
-  if(/contest|prize|achievement|milestone|promo|refund|signup_bonus|referral_signup/.test(text))return false;
+  if(/contest|prize|achievement|milestone|promo|refund/.test(text))return false;
+  if(rawType==="signup_bonus")return false;
   if(rawType==="admin_adjustment"||rawType.includes("admin"))return /referral/.test(text);
-  return /(daily_checkin|check-in|checkin|spin|scratch|mystery|referral|offerwall|task|survey)/.test(text);
+  return /(daily_checkin|check-in|checkin|spin|scratch|mystery|referral|telegram|offerwall|task|survey)/.test(text);
 }
 
 async function loadLeaderboard(){
@@ -760,7 +761,7 @@ async function loadLeaderboard(){
     const myEmail=String(state.session?.email||state.data?.user?.email||"").toLowerCase().trim();
 
     await Promise.all(Array.from(byEmail.values()).map(async ({id,data:u})=>{
-      const txSnap=await fb.getDocs(fb.query(fb.collection(fb.db,"users",id,"transactions"),fb.orderBy("created_at","desc"),fb.limit(150))).catch(()=>({docs:[]}));
+      const txSnap=await fb.getDocs(fb.query(fb.collection(fb.db,"users",id,"transactions"),fb.orderBy("created_at","desc"))).catch(()=>({docs:[]}));
       let wkCoins=0;
       txSnap.docs.forEach(td=>{
         const t=td.data();
