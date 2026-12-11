@@ -102,6 +102,22 @@ async function initNativeNotifications(uid,userData,notifSettings){
       if(typeof Local.createChannel==="function"){
         await Local.createChannel({id:"leaf_earn_alerts",name:"Leaf Earn Alerts",description:"Rewards, redemptions, and daily streak alerts",importance:5,visibility:1,sound:"default",vibration:true}).catch(()=>{});
       }
+      getFb().then(fb=>{
+        if(window.__leafAnnUnsub)return;
+        let firstAnn=true;
+        window.__leafAnnUnsub=fb.onSnapshot(fb.query(fb.collection(fb.db,"announcements"),fb.orderBy("created_at","desc"),fb.limit(5)),snap=>{
+          snap.docs.forEach(d=>{
+            if(!seenSystemNotifIds.has("ann_"+d.id)){
+              seenSystemNotifIds.add("ann_"+d.id);
+              const ad=d.data();
+              if(!firstAnn){
+                fireSystemTrayNotification(ad.title||"Leaf Earn Announcement",ad.body||"",ad.screen||"home","");
+              }
+            }
+          });
+          firstAnn=false;
+        },()=>{});
+      }).catch(()=>{});
       const lPerm=await Local.checkPermissions();
       const lGranted=lPerm.display==="granted"?lPerm:await Local.requestPermissions();
       if(lGranted.display==="granted"){
@@ -262,7 +278,7 @@ async function loadFromFirestore(uid){
   const redemptions=redSnap.docs.map(d=>({id:d.id,...d.data()}));
   const myMigUid=u.migrated_from_doc?u.migrated_from_doc.replace(/^migrated_/,""):"";
   const referrals=refSnap.docs.map(d=>({id:d.id,...d.data()})).filter(r=>r.referrer_uid===uid||(myMigUid&&r.referrer_uid===myMigUid)||(u.email&&String(r.referrer_email||"").toLowerCase()===String(u.email).toLowerCase()));
-  const globalNotifs=annSnap.docs.map(d=>({id:"ann_"+d.id,title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:false,screen:"home"}));
+  const globalNotifs=annSnap.docs.map(d=>({id:"ann_"+d.id,type:"announcement",title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:false,screen:d.data().screen||"home"}));
   const personalNotifs=userNotifSnap.docs.map(d=>{seenSystemNotifIds.add(d.id);return {id:d.id,title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:!!d.data().is_read,code:d.data().code||"",screen:d.data().screen||"wallet"}});
   const notifications=[...personalNotifs,...globalNotifs].sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
   const checkins=chkSnap.docs.map(d=>({id:d.id,...d.data()}));
@@ -333,7 +349,8 @@ async function loadFromFirestore(uid){
     engagement:{seed_count:Number(u.seed_count||0),mystery_claimed:!!u.mystery_claimed},
     settings:{
       checkin_rewards:Array.isArray(settingsMap.checkin_rewards)?settingsMap.checkin_rewards:CHECKIN_REWARDS,
-      spin_rewards:SPIN_REWARDS,
+      spin_rewards:Array.isArray(settingsMap.spin_rewards)&&settingsMap.spin_rewards.length?settingsMap.spin_rewards:SPIN_REWARDS,
+      scratch_rewards:Array.isArray(settingsMap.scratch_rewards)&&settingsMap.scratch_rewards.length?settingsMap.scratch_rewards:[{coins:4,weight:30},{coins:7,weight:35},{coins:10,weight:20},{coins:15,weight:10},{coins:20,weight:5}],
       upi_payouts_enabled:settingsMap.upi_payouts_enabled!==false,
       cpx_surveys_enabled:settingsMap.cpx_surveys_enabled!==false,
       app_tasks_enabled:settingsMap.app_tasks_enabled!==false,
@@ -434,6 +451,21 @@ async function postAction(action,extra={}){
       await fb.updateDoc(userRef,{coins:fb.increment(reward),lifetime_earned:fb.increment(reward),xp:fb.increment(reward),streak:nextStreak,last_checkin_date:todayStr});
       await fb.addDoc(fb.collection(fb.db,"users",uid,"checkins"),{checkin_date:todayStr,day_number:nextStreak,reward_coins:reward,created_at:new Date().toISOString()});
       await recordTx(`Daily Check-in (Day ${nextStreak})`,reward);
+      try{
+        const refsSnap=await fb.getDocs(fb.query(fb.collection(fb.db,"referrals"),fb.where("referred_uid","==",uid)));
+        for(const rd of refsSnap.docs){
+          const rdata=rd.data()||{};
+          const daysList=Array.isArray(rdata.checkin_dates)?rdata.checkin_dates:[];
+          if(!daysList.includes(todayStr)){
+            const nextDates=[...daysList,todayStr];
+            await fb.updateDoc(fb.doc(fb.db,"referrals",rd.id),{
+              checkin_dates:nextDates,
+              checkin_days:Math.min(3,Math.max(Number(rdata.checkin_days||0)+1,nextDates.length)),
+              last_checkin_date:todayStr
+            });
+          }
+        }
+      }catch(e){}
       state.data.current_streak=nextStreak;
       state.data.today.checkin_claimed=true;
       state.data.rawUser.streak=nextStreak;
@@ -443,16 +475,20 @@ async function postAction(action,extra={}){
     }
     if(action==="spin"){
       if(state.data.today.spin_used>=5)throw new Error("You've used all five spins today.");
-      const totalW=SPIN_REWARDS.reduce((s,x)=>s+x.weight,0);
-      let r=Math.random()*totalW,won=1;
-      for(const item of SPIN_REWARDS)if((r-=item.weight)<=0){won=item.coins;break}
+      const spinList=Array.isArray(state.data.settings?.spin_rewards)&&state.data.settings.spin_rewards.length?state.data.settings.spin_rewards:SPIN_REWARDS;
+      const totalW=spinList.reduce((s,x)=>s+Math.max(1,Number(x.weight||1)),0);
+      let r=Math.random()*totalW,won=Number(spinList[0]?.coins||1);
+      for(const item of spinList)if((r-=Math.max(1,Number(item.weight||1)))<=0){won=Number(item.coins||1);break}
       await fb.updateDoc(userRef,{coins:fb.increment(won),lifetime_earned:fb.increment(won),xp:fb.increment(won),spin_date:todayStr,spin_used:fb.increment(1),total_spins:fb.increment(1)});
       await recordTx("Spin & Win Reward",won);
       return {ok:true,credited:true,coins:won};
     }
     if(action==="scratch"){
       if(state.data.today.scratch_used>=5)throw new Error("You've used all five scratch cards today.");
-      const pool=[2,5,8,12,15,25],won=pool[Math.floor(Math.random()*pool.length)];
+      const scratchList=Array.isArray(state.data.settings?.scratch_rewards)&&state.data.settings.scratch_rewards.length?state.data.settings.scratch_rewards:[{coins:4,weight:30},{coins:7,weight:35},{coins:10,weight:20},{coins:15,weight:10},{coins:20,weight:5}];
+      const totalW=scratchList.reduce((s,x)=>s+Math.max(1,Number(x.weight||1)),0);
+      let r=Math.random()*totalW,won=Number(scratchList[0]?.coins||4);
+      for(const item of scratchList)if((r-=Math.max(1,Number(item.weight||1)))<=0){won=Number(item.coins||4);break}
       await fb.updateDoc(userRef,{coins:fb.increment(won),lifetime_earned:fb.increment(won),xp:fb.increment(won),scratch_date:todayStr,scratch_used:fb.increment(1),total_scratches:fb.increment(1)});
       await recordTx("Scratch Card Reward",won);
       return {ok:true,coins:won};
@@ -697,7 +733,7 @@ function renderHome(){
   <div class="earn-grid home-earn-grid">${cards.map(c=>featureCard(...c)).join("")}</div>
   ${renderHomeDiscovery(d)}
   <section class="panel seed-box-card"><div class="seed-box-top"><div><div class="eyebrow">DAILY BONUS</div><h2>Daily Mystery Box</h2><p>Collect 11 leaves from quiz answers to unlock a surprise.</p></div><div class="seed-treasure" aria-hidden="true">🎁</div></div><div class="seed-progress-label"><b>${Number(d.engagement?.seed_count||0)} / 11 Leaves Collected</b><span>${d.engagement?.mystery_claimed?"Opened today":Number(d.engagement?.seed_count||0)>=11?"Ready to open":"Keep answering quizzes"}</span></div><div class="seed-track"><i style="width:${Math.min(100,Number(d.engagement?.seed_count||0)/11*100)}%"></i></div><div class="seed-dots">${Array.from({length:11},(_,i)=>'<i class="'+(i<Number(d.engagement?.seed_count||0)?"filled":"")+'">'+leafIconMarkup("home-leaf-node-icon")+'</i>').join("")}</div><button class="btn" data-action="${d.engagement?.mystery_claimed?"mystery-box":Number(d.engagement?.seed_count||0)>=11?"mystery-box":"quiz"}" ${d.engagement?.mystery_claimed?"disabled":""}>${d.engagement?.mystery_claimed?"Mystery Box opened today":Number(d.engagement?.seed_count||0)>=11?"Unlock Daily Mystery Box →":"Collect all 11 leaves to unlock"}</button><small class="seed-note">Bonus reward: 15–100 gold leaf coins · Once per day</small></section>
-  <section class="panel promo-entry home-promo-entry"><div class="eyebrow">BONUS COINS</div><h3>Redeem Promo Code</h3><div class="field"><input id="promo-code-input" maxlength="32" placeholder="Enter your promo code" autocomplete="off" autocapitalize="characters"></div><button type="button" class="btn" data-action="promo-apply">Apply code</button></section>
+  <section class="panel promo-entry home-promo-entry"><div class="eyebrow">BONUS COINS</div><h3>Redeem Promo Code</h3><div class="field"><input id="promo-code-input" maxlength="32" placeholder="Enter your promo code" autocomplete="off" autocapitalize="characters"></div><button type="button" class="btn" data-action="promo-apply">Apply code</button><div id="promo-inline-msg" style="margin-top:10px;font-size:12.5px;font-weight:800;display:none;padding:9px 12px;border-radius:10px"></div></section>
   <div class="section-head home-community-heading"><div><h2>Community bonus</h2></div></div>
   <div class="home-community-list"><div class="home-community-row"><div class="home-community-name"><span class="home-telegram-icon"><svg viewBox="0 0 24 24"><path d="M21.7 3.4 18.5 20c-.24 1.17-.9 1.46-1.82.91l-5.04-3.72-2.43 2.34c-.27.27-.5.5-1.02.5l.36-5.13 9.34-8.44c.41-.36-.09-.56-.63-.2L5.72 13.42.77 11.87c-1.08-.34-1.1-1.08.23-1.6L20.36 2.8c.9-.34 1.68.2 1.34.6Z" fill="currentColor"/></svg></span><strong>Join Telegram</strong></div>${d.user.telegram_joined?'<button class="btn btn-sm" data-action="telegram-join">Join</button>':state.telegramReady?'<button class="btn btn-sm" data-action="telegram-claim">+ 🪙 10 coins</button>':'<button class="btn btn-sm" data-action="telegram-open">+ 🪙 10 coins</button>'}</div></div>`;
 }
@@ -779,7 +815,7 @@ async function loadLeaderboard(){
       });
       const email=String(u.email||id).toLowerCase().trim();
       if(id===state.session?.uid||(myEmail&&email===myEmail))myWeeklyCoins=wkCoins;
-      if(wkCoins>0){
+      if(wkCoins>=100){
         const frameMap={bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"};
         const tier=computeTier(u.xp||u.lifetime_earned||0);
         scored.push({
@@ -895,7 +931,7 @@ function renderProfile(){
   (state.userSearchOpen?'<section class="panel social-search-panel profile-search-panel"><div class="eyebrow">FIND YOUR LEAF CIRCLE</div><div class="profile-search-input-row"><input id="user-search-input" type="search" placeholder="Search users by name or @username..." value="'+esc(state.userSearchQuery)+'"><button type="button" class="profile-search-close" data-action="profile-search-close">×</button></div><div id="user-search-results"><small class="xp-hint">Type at least 2 characters to search public profiles.</small></div></section>':"")+
   '<section class="xp-instagram-profile profile-card-theme-'+esc(pg.equipped_theme_id||"classic_white_lime")+'"><div class="xp-profile-cover banner-'+esc(banner)+'">'+profileBannerLayer(banner)+'</div><div class="xp-profile-main"><div class="xp-profile-avatar-stage">'+AvatarWithFrame({avatar_id:pg.avatar_id,frame_class:frame,current_tier:tier},84)+'</div><h2 class="xp-profile-display-name name-style-'+esc(nameStyle)+'">'+esc(pg.display_name)+'</h2><div class="xp-profile-handle">@'+esc(String(pg.username||"").replace(/^@/,""))+'</div>'+creatorPill+featuredHtml+(pg.bio?'<p class="xp-profile-bio">'+esc(pg.bio)+'</p>':'')+'<small class="xp-profile-streak">🔥 '+num(streak)+' day streak · Member since '+date(state.profile?.account?.created_at)+'</small></div></section>'+
   '<div class="xp-instagram-metrics"><div><b>'+num(stats.lifetime_xp)+'</b><small>Leaf XP</small></div><div><b>'+num(unlockedCount)+'</b><small>Badges</small></div><div><b>'+num(pg.followers||0)+'</b><small>Followers</small></div><div><b>'+num(pg.following||0)+'</b><small>Following</small></div></div>'+
-  '<div class="xp-profile-primary-actions"><button class="btn xp-edit-profile-btn" data-action="edit-profile">Edit Profile</button></div>'+
+  '<div class="xp-profile-primary-actions" style="display:block"><button class="btn xp-edit-profile-btn" data-action="edit-profile" style="width:100%">Edit Profile</button></div>'+
   '<section class="panel xp-achievements xp-profile-badges"><div class="xp-badge-tabs"><button type="button" class="'+(state.profileBadgeTab!=="secret"?"active":"")+'" data-action="profile-badges-tab" data-badge-tab="achievements">Achievements</button><button type="button" class="'+(state.profileBadgeTab==="secret"?"active":"")+'" data-action="profile-badges-tab" data-badge-tab="secret">Secret Badges</button></div><div class="xp-badge-grid '+(state.profileBadgeTab==="secret"?'hidden':'')+'">'+badgeCards+'</div><div class="xp-secret-grid '+(state.profileBadgeTab==="secret"?'':'hidden')+'">'+secretCards+'</div></section>';
 }
 
@@ -910,8 +946,8 @@ function renderPublicProfile(){
   }).join("");
   const actions=m.is_own
     ? '<button class="btn" data-action="edit-own-public-profile">Edit Profile</button><button class="btn btn-line" data-action="open" data-screen="settings">Settings</button>'
-    : '<button class="btn" data-action="social-follow" data-user-id="'+esc(m.user_id)+'">'+(m.is_following?"Following":"Follow")+'</button><button class="btn btn-line" data-action="profile-dm-soon">Message</button>';
-  return '<main class="public-profile-page"><button class="btn btn-line public-profile-back" data-action="back-public-profile">← Back</button><section class="public-profile-card profile-card-theme-'+esc(m.equipped_theme_id||"classic_white_lime")+'"><div class="public-profile-banner banner-'+esc(banner)+'">'+profileBannerLayer(banner)+'</div><div class="public-profile-content"><div class="public-avatar-stage">'+AvatarWithFrame(m,84)+'</div><h1 class="name-style-'+esc(nameStyle)+'">'+esc(m.display_name||"Leaf User")+'</h1><div class="public-profile-handle">'+esc(m.username||"")+' '+(m.creator_badge?'<span class="creator-badge-pill">'+creatorBadgeImage()+'Verified Creator</span>':'')+'</div>'+(m.creator_badge?'':'<span class="public-profile-tier tier-'+esc(tier)+'">'+esc(({bronze:"BRONZE",silver:"SILVER",gold:"GOLD",diamond:"DIAMOND",emerald:"EMERALD"})[tier]||tier.toUpperCase())+' · '+esc(tierNames[tier]||"THE NEW LEAF")+'</span>')+(m.bio?'<p class="public-profile-bio">'+esc(m.bio)+'</p>':'')+'<small class="public-profile-streak">🔥 '+num(streak)+' day streak · Member for '+num(m.account_age_days||1)+' days</small>'+(m.weekly_rank?'<span class="xp-weekly-rank-pill">🏆 Rank #'+num(m.weekly_rank)+'</span>':'')+'<div class="public-profile-actions '+(m.is_own?"own-actions":"")+'">'+actions+'</div></div></section><div class="public-profile-stats"><div><small>Leaf XP</small><b>'+num(m.lifetime_xp||0)+'</b></div><div><small>Badges</small><b>'+num(m.badges_unlocked||0)+'</b></div><div><small>Followers</small><b>'+num(m.followers||0)+'</b></div><div><small>Following</small><b>'+num(m.following||0)+'</b></div></div>'+(featured?'<section class="public-featured-badges"><div class="public-featured-head"><div class="eyebrow">PROFILE SHOWCASE</div><h2>Featured Badges</h2></div><div class="public-badge-grid">'+featured+'</div></section>':'')+'</main>';
+    : '<button class="btn '+(m.is_following?"btn-line":"")+'" data-action="social-follow" data-user-id="'+esc(m.user_id)+'" style="width:100%;grid-column:1/-1">'+(m.is_following?"Following ✓":"Follow")+'</button>';
+  return '<main class="public-profile-page"><button class="btn btn-line public-profile-back" data-action="back-public-profile">← Back</button><section class="public-profile-card profile-card-theme-'+esc(m.equipped_theme_id||"classic_white_lime")+'"><div class="public-profile-banner banner-'+esc(banner)+'">'+profileBannerLayer(banner)+'</div><div class="public-profile-content"><div class="public-avatar-stage">'+AvatarWithFrame(m,84)+'</div><h1 class="name-style-'+esc(nameStyle)+'">'+esc(m.display_name||"Leaf User")+'</h1><div class="public-profile-handle">'+esc(m.username||"")+' '+(m.creator_badge?'<span class="creator-badge-pill">'+creatorBadgeImage()+'Verified Creator</span>':'')+'</div>'+(m.creator_badge?'':'<span class="public-profile-tier tier-'+esc(tier)+'">'+esc(({bronze:"BRONZE",silver:"SILVER",gold:"GOLD",diamond:"DIAMOND",emerald:"EMERALD"})[tier]||tier.toUpperCase())+' · '+esc(tierNames[tier]||"THE NEW LEAF")+'</span>')+(m.bio?'<p class="public-profile-bio">'+esc(m.bio)+'</p>':'')+'<small class="public-profile-streak">🔥 '+num(streak)+' day streak · Member for '+num(m.account_age_days||1)+' days</small>'+(m.weekly_rank?'<span class="xp-weekly-rank-pill">🏆 Rank #'+num(m.weekly_rank)+'</span>':'')+'<div class="public-profile-actions '+(m.is_own?"own-actions":"")+'" style="'+(m.is_own?'':'display:block;width:100%')+'">'+actions+'</div></div></section><div class="public-profile-stats"><div><small>Leaf XP</small><b>'+num(m.lifetime_xp||0)+'</b></div><div><small>Badges</small><b>'+num(m.badges_unlocked||0)+'</b></div><div><small>Followers</small><b>'+num(m.followers||0)+'</b></div><div><small>Following</small><b>'+num(m.following||0)+'</b></div></div>'+(featured?'<section class="public-featured-badges"><div class="public-featured-head"><div class="eyebrow">PROFILE SHOWCASE</div><h2>Featured Badges</h2></div><div class="public-badge-grid">'+featured+'</div></section>':'')+'</main>';
 }
 
 function renderSettings(){
@@ -952,7 +988,7 @@ function renderCheckin(){
 
 function renderSpin(){
   const d=state.data,used=Math.min(5,Math.max(0,Number(d.today.spin_used)||0)),left=5-used;
-  const wheelValues=[1,5,10,15,20,30],colors=["var(--theme-primary)","#FFFFFF","var(--theme-primary)","#FFFFFF","var(--theme-primary)","#FFFFFF"];
+  const wheelCfg=Array.isArray(d.settings?.spin_rewards)&&d.settings.spin_rewards.length===6?d.settings.spin_rewards.map(x=>Number(x.coins||1)):[1,5,10,15,20,30];const wheelValues=wheelCfg,colors=["var(--theme-primary)","#FFFFFF","var(--theme-primary)","#FFFFFF","var(--theme-primary)","#FFFFFF"];
   return `${screenTitle("Spin & Win")}<div class="spin-stage"><div class="spin-attempts spin-daily"><span>${left} Spins Left Today</span><b class="spin-slot-row">${Array.from({length:5},(_,i)=>'<i class="spin-slot '+(i<left?'filled':'hollow')+'"></i>').join('')}</b></div><div class="wheel-wrap"><div class="wheel-pointer"></div><div class="wheel" id="spin-wheel" style="background:none;border:0;box-shadow:none;transform:rotate(${Number(state.currentRotation)||0}deg)"><svg class="leaf-wheel-svg" viewBox="0 0 260 260" width="260" height="260">${wheelValues.map((v,i)=>{const angle=60,start=-90+i*angle,a=start*Math.PI/180,b=(start+angle)*Math.PI/180,x1=130+130*Math.cos(a),y1=130+130*Math.sin(a),x2=130+130*Math.cos(b),y2=130+130*Math.sin(b),mid=(start+angle/2)*Math.PI/180,iconX=130+59*Math.cos(mid),iconY=130+59*Math.sin(mid),tx=130+91*Math.cos(mid),ty=130+91*Math.sin(mid);let labelRotation=mid*180/Math.PI;if(labelRotation>90||labelRotation<-90)labelRotation+=180;return '<path d="M130 130 L'+x1+' '+y1+' A130 130 0 0 1 '+x2+' '+y2+' Z" fill="'+colors[i]+'" stroke="#FFFFFF" stroke-width="2.5"/><image href="/assets/leaf-coin-gold.webp" x="'+(iconX-9)+'" y="'+(iconY-9)+'" width="18" height="18"/><text x="'+tx+'" y="'+ty+'" transform="rotate('+labelRotation+' '+tx+' '+ty+')" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="900" fill="'+(i%2===0?'#FFFFFF':'var(--theme-dark)')+'">'+v+'</text>';}).join("")}</svg></div><button type="button" class="wheel-center-badge" data-action="spin" ${used>=5||state.spinInProgress?"disabled":""}><span>SPIN</span></button></div><button class="btn spin-now" data-action="spin" ${used>=5||state.spinInProgress?"disabled":""}>${used>=5?"Daily Spins Complete":"Spin Now ("+left+" Left)"}</button></div>`;
 }
 
@@ -985,7 +1021,7 @@ function renderNotifications(){
   const notifIcon=n=>{
     const t=(String(n.title||"")+" "+String(n.body||"")).toLowerCase();
     const svg=b=>'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+b+'</svg>';
-    if(/announcement|surveys are live|notice/.test(t))return [svg('<path d="m3 11 18-5v12L3 13v-2Z"/><path d="M11 15 13 21h3l-2-7M5 14l1 5h3l-1-5"/>'),"announcement"];
+    if(String(n.id||"").startsWith("ann_")||n.type==="announcement"||/announcement|surveys are live|survey are live|notice/.test(t))return [svg('<path d="m3 11 18-5v12L3 13v-2Z"/><path d="M11 15 13 21h3l-2-7M5 14l1 5h3l-1-5"/>'),"announcement"];
     if(/withdraw|redemption|gift.?card|payout|upi|rejected|approved|processing/.test(t))return [svg('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h4"/>'),"redemption"];
     if(/promo|coupon|gift|mystery box|bonus/.test(t))return [svg('<path d="M20 12v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8M3 7h18v5H3zM12 7v14"/>'),"promo"];
     if(/coin|reward|credit|survey/.test(t))return ['<img src="/assets/leaf-coin-gold.webp" alt="" width="26" height="26" style="display:block;width:26px;height:26px;object-fit:contain">',"coin"];
@@ -1146,7 +1182,7 @@ async function runRewardAction(action,extra={}){
       state.data.today.spin_used=Math.min(5,Number(state.data.today.spin_used||0)+1);
       state.data.wallet.balance=Number(state.data.wallet.balance||0)+Number(r.coins||0);
       state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+Number(r.coins||0);
-      const visualOrder=[1,5,10,15,20,30],idx=visualOrder.indexOf(Number(r.coins)),wheel=document.getElementById("spin-wheel");
+      const visualOrder=Array.isArray(state.data.settings?.spin_rewards)&&state.data.settings.spin_rewards.length===6?state.data.settings.spin_rewards.map(x=>Number(x.coins||1)):[1,5,10,15,20,30],idx=visualOrder.indexOf(Number(r.coins)),wheel=document.getElementById("spin-wheel");
       if(wheel&&idx!==-1){
         const nextRot=state.currentRotation+(6*360)+(((-90-(-60+idx*60))-(state.currentRotation%360)+360)%360);
         wheel.style.transition="transform 3.5s cubic-bezier(0.15, 0.85, 0.25, 1)";
@@ -1251,19 +1287,24 @@ root.addEventListener("click",async e=>{
   else if(a==="back-public-profile"){state.view=state.publicProfilePrevious||"leaderboard";state.publicProfile=null;render()}
   else if(a==="edit-own-public-profile"){state.view="profile";state.tab="profile";state.modal="edit-profile";render()}
   else if(a==="social-follow"){
+    if(b.disabled)return;
+    b.disabled=true;
     try{
       const fb=await getFb(),uid=state.session.uid,targetId=b.dataset.userId;
       if(!targetId||targetId===uid)return;
-      const curList=Array.isArray(state.data?.rawUser?.following_uids)?state.data.rawUser.following_uids:[];
+      const meSnap=await fb.getDoc(fb.doc(fb.db,"users",uid));
+      const curList=Array.isArray(meSnap.data()?.following_uids)?meSnap.data().following_uids:[];
       const already=curList.includes(targetId);
-      const nextList=already?curList.filter(x=>x!==targetId):[...curList,targetId];
+      const nextList=already?curList.filter(x=>x!==targetId):[...new Set([...curList,targetId])];
       await fb.updateDoc(fb.doc(fb.db,"users",uid),{following_uids:nextList,following:nextList.length});
       await fb.updateDoc(fb.doc(fb.db,"users",targetId),{followers:fb.increment(already?-1:1)}).catch(()=>{});
+      if(state.data?.rawUser){state.data.rawUser.following_uids=nextList;state.data.rawUser.following=nextList.length;}
       if(state.publicProfile)state.publicProfile={...state.publicProfile,is_following:!already,followers:Math.max(0,(state.publicProfile.followers||0)+(already?-1:1))};
       render();toast(already?"Unfollowed":"Following!");
-    }catch(err){toast("Could not update follow status.")}
+    }catch(err){toast("Could not update follow status.")}finally{if(b.isConnected)b.disabled=false;}
   }
-  else if(a==="cpx-home"||a==="brand-home"||a==="back")navTo("home");
+  else if(a==="cpx-home"){navTo("home");refresh().catch(()=>{});}
+  else if(a==="brand-home"||a==="back")navTo("home");
   else if(a==="inbox-open"||a==="profile-dm-soon")toast("Direct Messages coming soon!");
   else if(a==="profile-badges-tab"){state.profileBadgeTab=b.dataset.badgeTab==="secret"?"secret":"achievements";render()}
   else if(a==="profile-search-toggle"){state.userSearchOpen=!state.userSearchOpen;render()}
@@ -1289,10 +1330,16 @@ root.addEventListener("click",async e=>{
       state.busy=false;
       const r=await postAction("promo_redeem",{code});
       if(input)input.value="";
-      toast("promo code applied +"+r.reward+" coins");
+      const msg="Promo code applied! +"+r.reward+" coins credited.";
+      toast(msg);
       await refresh();
+      const box=document.getElementById("promo-inline-msg");
+      if(box){box.textContent="✓ "+msg;box.style.display="block";box.style.background="#ecfdf5";box.style.color="#15803d";box.style.border="1px solid #86efac";}
     }catch(err){
-      toast(err?.message||"Invalid Promo code");
+      const errMsg=err?.message||"Invalid Promo code";
+      toast(errMsg);
+      const box=document.getElementById("promo-inline-msg");
+      if(box){box.textContent="✕ "+errMsg;box.style.display="block";box.style.background="#fef2f2";box.style.color="#b91c1c";box.style.border="1px solid #fecaca";}
     }finally{
       state.busy=false;
       if(b.isConnected){b.disabled=false;b.textContent="Apply code";}
@@ -1480,9 +1527,18 @@ root.addEventListener("submit",async e=>{
     f.reset();toast("Thank you! Your suggestion has been sent.");navTo("settings");
   }
   else if(f.id==="deletion-request-form"){
-    const d=new FormData(f);
-    await postAction("deletion_request_submit",{reason:d.get("reason"),explanation:d.get("explanation")});
-    state.modal="";toast("Deletion request sent for admin review.");
+    const btn=f.querySelector('button[type="submit"]');
+    if(btn){btn.disabled=true;btn.textContent="Submitting…";}
+    try{
+      const d=new FormData(f);
+      await postAction("deletion_request_submit",{reason:d.get("reason"),explanation:d.get("explanation")});
+      state.modal="";state.modalData=null;
+      render();
+      toast("Submitted! Deletion request sent for admin review.");
+    }catch(err){
+      toast(err?.message||"Could not submit deletion request.");
+      if(btn){btn.disabled=false;btn.textContent="Submit Deletion Request";}
+    }
   }
 });
 

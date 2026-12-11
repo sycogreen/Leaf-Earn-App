@@ -806,7 +806,7 @@ function migrationPanel() {
 function overview() {
   const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
   const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 100 weekly eligible coins)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm ${c.contest_ended ? "" : "btn-line"}" data-admin="distribute-top10" ${c.contest_ended ? "" : "disabled title='Unlocks automatically after Saturday 11:59 PM IST'"}>${c.contest_ended ? "Distribute Top 10 Prizes" : "Contest Active · Unlocks Sat 11:59 PM IST"}</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
-  return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${migrationPanel()}${contest}${dataIntegrity()}`;
+  return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${contest}${dataIntegrity()}`;
 }
 
 function tasksV2() {
@@ -938,13 +938,22 @@ function rewards() {
 
 function referralTracking() {
   const all = state.data.referrals || [];
+  const userMap = new Map((state.data.users || []).map(u => [u.user_id, u]));
   const isCredited = r => r.status === "rewarded" || r.rewarded === true || !!r.rewarded_at;
   const ready = all.filter(r => Number(r.checkin_days || 0) >= 3 && !isCredited(r)).length;
   const flagged = all.filter(r => isCredited(r)).length;
-  const rows = all.map(r => {
+  const cards = all.map(r => {
+    const refd = userMap.get(r.referred_uid) || {};
+    const refr = userMap.get(r.referrer_uid) || {};
     const days = Math.min(3, Number(r.checkin_days || 0)), credited = isCredited(r), isReady = days >= 3 && !credited;
-    const progress = `<b>${days}/3</b><div style="height:7px;background:#e8eee7;border-radius:9px;overflow:hidden;margin-top:6px"><span style="display:block;width:${days / 3 * 100}%;height:100%;background:${days === 3 ? "#16803d" : "#91A98B"}"></span></div>`;
-    return `<tr><td><b>${esc(r.referred_username || r.referred_uid || "User")}</b></td><td><b>${esc(r.referrer_uid || "—")}</b></td><td>${dateIST(r.created_at)}</td><td style="min-width:90px">${progress}</td><td>${credited ? '<span class="tag approved">Transaction verified</span>' : isReady ? '<span class="tag pending">Ready · 200 coins</span>' : '<span class="tag neutral">In progress</span>'}</td><td>${isReady ? `<button class="btn btn-sm" data-admin="referral-credit" data-id="${esc(r.id)}" data-referrer="${esc(r.referrer_uid)}">Credit 200 Coins</button>` : credited ? '<b style="color:#16803d">Transaction recorded</b>' : '<span style="color:var(--muted)">Waiting for 3/3</span>'}</td></tr>`;
+    return `<article class="panel" style="margin:0 0 12px;display:grid;gap:12px">
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">REFERRED USER</small><div style="font-weight:800;font-size:15px">${esc(refd.name || r.referred_username || "User")}</div><small style="display:block;color:var(--muted)">${esc(r.referred_uid || "—")}</small><small style="display:block;color:var(--muted)">${esc(refd.email || r.referred_email || "")}</small></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">REFERRER</small><div style="font-weight:800;font-size:15px">${esc(refr.name || refr.username || r.referrer_uid || "—")}</div><small style="display:block;color:var(--muted)">${esc(r.referrer_uid || "—")}</small><small style="display:block;color:var(--muted)">${esc(refr.email || r.referrer_email || "")}</small></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">SIGNUP DATE (IST)</small><div style="font-weight:700">${dateIST(r.created_at)}</div></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">DAILY CHECK-INS</small><div style="font-weight:800">${days}/3</div></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">REWARD STATUS</small><div style="margin-top:4px">${credited ? '<span class="tag approved">Transaction verified</span>' : isReady ? '<span class="tag pending">Ready · 200 coins</span>' : '<span class="tag neutral">In progress</span>'}</div></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">ADMIN ACTION</small><div style="margin-top:4px">${isReady ? `<button class="btn btn-sm" data-admin="referral-credit" data-id="${esc(r.id)}" data-referrer="${esc(r.referrer_uid)}">Credit 200 Coins</button>` : credited ? '<b style="color:#16803d">Transaction recorded</b>' : '<span style="color:var(--muted)">Waiting for 3/3</span>'}</div></div>
+    </article>`;
   }).join("");
   return `<div class="screen-title"><h1>Referral Tracking</h1><p>Live progress from distinct daily check-ins. Referrer reward: 200 coins after 3/3.</p></div>
   <div class="stats-grid">
@@ -954,11 +963,28 @@ function referralTracking() {
     <div class="stat-card"><small>Ledger matched</small><strong>${num(flagged)}</strong></div>
     <div class="stat-card"><small>Transactions verified</small><strong>${num(flagged)}</strong></div>
   </div>
-  ${table(["Referred user", "Referrer", "Signup date (IST)", "Daily check-ins", "Reward status", "Admin action"], rows || '<tr><td colspan="6">No referral signups found.</td></tr>')}`;
+  <div>${cards || '<div class="panel"><div class="empty">No referral signups found.</div></div>'}</div>`;
 }
 
 function announcements() {
-  return `<div class="screen-title"><h1>Announcements</h1><p>Send an in-app &amp; push-ready message to all active users.</p></div><div class="panel"><form id="announce-form"><div class="field"><label>Title</label><input name="title" required maxlength="100" placeholder="CPX Research Surveys Are Live!"></div><div class="field"><label>Message</label><textarea name="body" rows="4" required maxlength="500"></textarea></div><button class="btn">Publish announcement</button></form></div>`;
+  return `<div class="screen-title"><h1>Announcements</h1><p>Send an in-app &amp; push notification to all active users with page redirect.</p></div><div class="panel"><form id="announce-form">
+    <div class="field"><label>Title</label><input name="title" required maxlength="100" placeholder="CPX Research Surveys Are Live!"></div>
+    <div class="field"><label>Redirect Page (on notification tap)</label><select name="screen">
+      <option value="home">Home Screen</option>
+      <option value="surveys">Surveys (CPX Research)</option>
+      <option value="tasks">Tasks Marketplace</option>
+      <option value="leaderboard">Weekly Leaderboard</option>
+      <option value="checkin">Daily Check-in</option>
+      <option value="spin">Spin &amp; Win</option>
+      <option value="scratch">Scratch &amp; Win</option>
+      <option value="quiz">Easy Math Quiz</option>
+      <option value="wallet">Wallet &amp; Payouts</option>
+      <option value="refer">Refer &amp; Earn</option>
+      <option value="profile">Profile</option>
+    </select></div>
+    <div class="field"><label>Message</label><textarea name="body" rows="4" required maxlength="500"></textarea></div>
+    <button class="btn">Publish announcement</button>
+  </form></div>`;
 }
 
 function cpxSurveyPanel() {
@@ -1344,8 +1370,17 @@ root.addEventListener("submit", async e => {
     }
     else if (f.id === "announce-form") {
       const d = new FormData(f);
-      await fb.addDoc(fb.collection(fb.db, "announcements"), { title: d.get("title"), body: d.get("body"), created_at: new Date().toISOString() });
-      f.reset(); message("Announcement published!", true);
+      const title = String(d.get("title") || "").trim();
+      const body = String(d.get("body") || "").trim();
+      const screen = String(d.get("screen") || "home").trim();
+      const nowIso = new Date().toISOString();
+      await fb.addDoc(fb.collection(fb.db, "announcements"), { title, body, screen, type: "announcement", created_at: nowIso });
+      for (const u of (state.data.users || [])) {
+        if (u.user_id) {
+          await notifyUser(fb, u.user_id, title, body, screen, "");
+        }
+      }
+      f.reset(); message("Announcement published & push sent to all users!", true);
     }
     else if (f.id === "cpx-logo-form") {
       const url = String(new FormData(f).get("image_url") || "").trim();
@@ -1354,15 +1389,23 @@ root.addEventListener("submit", async e => {
     }
     else if (f.id === "task-form") {
       const d = new FormData(f), id = String(d.get("id") || "").trim();
+      const thumb = String(d.get("thumbnail_url") || "").trim();
+      if (thumb.length > 800000) { message("Task image is too large. Choose a smaller image."); return; }
       const payload = {
-        title: d.get("title"), category: d.get("category"), reward_coins: Number(d.get("reward_coins") || 0),
-        video_duration_seconds: Number(d.get("video_duration_seconds") || 0), thumbnail_url: d.get("thumbnail_url") || "",
-        external_url: d.get("external_url") || "", description: d.get("description") || "",
-        requirements: d.get("requirements") || "", active: d.has("active")
+        title: String(d.get("title") || "").trim(),
+        category: String(d.get("category") || "App Offers").trim(),
+        reward_coins: Number(d.get("reward_coins") || 0),
+        video_duration_seconds: Number(d.get("video_duration_seconds") || 0),
+        thumbnail_url: thumb,
+        external_url: String(d.get("external_url") || "").trim(),
+        description: String(d.get("description") || "").trim(),
+        requirements: String(d.get("requirements") || "").trim(),
+        active: d.has("active")
       };
       if (id) await fb.updateDoc(fb.doc(fb.db, "tasks", id), payload);
       else await fb.addDoc(fb.collection(fb.db, "tasks"), { ...payload, created_at: new Date().toISOString() });
-      message("Task saved!", true); await load();
+      f.reset();
+      message("Task created & saved!", true); await load();
     }
     else if (f.id === "rewards-form") {
       const d = new FormData(f);
