@@ -90,4 +90,25 @@ jobs:
         with:
           name: Leaf-Earn-Debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Print & Save APK SHA-1 Fingerprint
+        run: |
+          {
+            echo "=== KEYSTORE DEBUG SHA-1 ==="
+            if [ -f "$HOME/.android/debug.keystore" ]; then
+              keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android || true
+            fi
+            echo "=== APK CERT SHA-1 ==="
+            if [ -f "android/app/build/outputs/apk/debug/app-debug.apk" ]; then
+              keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk || true
+            fi
+          } | tee sha1-fingerprint.txt
+          grep -i "SHA1:" sha1-fingerprint.txt || true
+
+      - name: Upload SHA-1 Fingerprint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Leaf-Earn-SHA1-Fingerprint
+          path: sha1-fingerprint.txt
           
