@@ -1,15 +1,13 @@
-name: Build Leaf Earn Android APK
+name: Build Android APK
 
 on:
   push:
-    branches:
-      - main
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -17,89 +15,54 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: '20'
 
       - name: Setup Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
-          distribution: "temurin"
-          java-version: "17"
+          distribution: 'temurin'
+          java-version: '17'
 
       - name: Create Deterministic Debug Keystore
         run: |
-          mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Leaf Earn Debug,OU=Mobile,O=LeafEarn,L=Kurukshetra,S=Haryana,C=IN"
-          fi
+          mkdir -p ~/.android
+          keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -startdate "2026/01/01 00:00:00" -dname "CN=LeafEarnDebug,O=LeafEarn,C=IN"
+          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:"
 
-      - name: Install Capacitor, Notifications, Unity Ads & Firebase
+      - name: Install Capacitor, Notifications, Unity Ads & Exact App Icon
         run: |
           npm install --legacy-peer-deps
-          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/android @capacitor/app @capacitor/local-notifications @capacitor/push-notifications @capacitor-firebase/authentication firebase
-
-      - name: Add Android platform & sync web assets
-        run: |
-          rm -rf android
+          npm install "@capacitor/app@^6.0.0" "@capacitor/push-notifications@^6.0.0" "@capacitor/local-notifications@^6.0.0" "@capacitor-firebase/authentication@^6.0.0" --legacy-peer-deps || true
           npx cap add android
-          if [ -f google-services.json ]; then
-            cp google-services.json android/app/google-services.json
+          if [ -f google-services.json ]; then cp google-services.json android/app/google-services.json; fi
+          if [ -f assets/ic_launcher.png ]; then
+            sed -i 's/android:roundIcon="@mipmap\/ic_launcher_round"//g' android/app/src/main/AndroidManifest.xml || true
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26
+            for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
+              mkdir -p "$dir"
+              rm -f "$dir"/ic_launcher*.xml "$dir"/ic_launcher*.png
+              cp assets/ic_launcher.png "$dir/ic_launcher.png"
+              cp assets/ic_launcher.png "$dir/ic_launcher_round.png"
+              cp assets/ic_launcher.png "$dir/ic_launcher_foreground.png"
+            done
           fi
+          sed -i 's/<\/manifest>/    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>\n<\/manifest>/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/dependencies {/dependencies {\n    implementation "com.unity3d.ads:unity-ads:4.22.0"/' android/app/build.gradle
+          node -e 'const fs=require("fs"),path=require("path");function find(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory()){const r=find(p);if(r)return r}else if(e.name==="MainActivity.java")return p}}const file=find("android/app/src/main/java");if(file){let s=fs.readFileSync(file,"utf8");if(!s.includes("UnityAds")){const imp="import android.Manifest;\nimport android.content.pm.PackageManager;\nimport android.os.Build;\nimport android.os.Bundle;\nimport androidx.core.app.ActivityCompat;\nimport androidx.core.content.ContextCompat;\nimport android.webkit.JavascriptInterface;\nimport com.unity3d.ads.IUnityAdsInitializationListener;\nimport com.unity3d.ads.IUnityAdsLoadListener;\nimport com.unity3d.ads.IUnityAdsShowListener;\nimport com.unity3d.ads.UnityAds;\nimport com.unity3d.ads.UnityAdsShowOptions;\n";const body="\n    private static final String UNITY_GAME_ID = \"800437007\";\n    private static final String UNITY_PLACEMENT = \"BP_Rewarded_Android\";\n    @Override public void onCreate(Bundle savedInstanceState){super.onCreate(savedInstanceState);if(Build.VERSION.SDK_INT>=33&&ContextCompat.checkSelfPermission(this,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){ActivityCompat.requestPermissions(this,new String[]{Manifest.permission.POST_NOTIFICATIONS},1001);}UnityAds.initialize(getApplicationContext(),UNITY_GAME_ID,false,new IUnityAdsInitializationListener(){@Override public void onInitializationComplete(){preloadUnityAd(UNITY_PLACEMENT);}@Override public void onInitializationFailed(UnityAds.UnityAdsInitializationError e,String m){}});if(this.bridge!=null&&this.bridge.getWebView()!=null){this.bridge.getWebView().addJavascriptInterface(new UnityBridge(),\"AndroidUnityAds\");}}\n    private void preloadUnityAd(String pid){UnityAds.load(pid,new IUnityAdsLoadListener(){@Override public void onUnityAdsAdLoaded(String p){}@Override public void onUnityAdsFailedToLoad(String p,UnityAds.UnityAdsLoadError e,String m){}});}\n    private void evalJs(String js){runOnUiThread(()->{if(bridge!=null&&bridge.getWebView()!=null)bridge.getWebView().evaluateJavascript(js,null);});}\n    public class UnityBridge{@JavascriptInterface public void showRewarded(String placementId){final String pid=(placementId==null||placementId.isEmpty())?UNITY_PLACEMENT:placementId;runOnUiThread(()->UnityAds.show(MainActivity.this,pid,new UnityAdsShowOptions(),new IUnityAdsShowListener(){@Override public void onUnityAdsShowFailure(String p,UnityAds.UnityAdsShowError e,String m){preloadUnityAd(pid);evalJs(\"window.onUnityRewardedFailed && window.onUnityRewardedFailed(\x27Ad unavailable right now. Please try again.\x27);\");}@Override public void onUnityAdsShowStart(String p){}@Override public void onUnityAdsShowClick(String p){}@Override public void onUnityAdsShowComplete(String p,UnityAds.UnityAdsShowCompletionState st){preloadUnityAd(pid);if(st==UnityAds.UnityAdsShowCompletionState.COMPLETED){evalJs(\"window.onUnityRewardedComplete && window.onUnityRewardedComplete();\");}else{evalJs(\"window.onUnityRewardedFailed && window.onUnityRewardedFailed(\x27Watch the full ad to claim your reward.\x27);\");}}}));}}\n";s=s.replace("import com.getcapacitor.BridgeActivity;","import com.getcapacitor.BridgeActivity;\n"+imp);s=s.replace(/\}\s*$/,body+"}\n");fs.writeFileSync(file,s);}}'
+          sed -i "s/ext {/ext {\n    rgcfaIncludeGoogle = true\n    androidxCredentialsVersion = '1.3.0'/" android/variables.gradle
+          sed -i 's|</resources>|    <string name="default_web_client_id" translatable="false">117015815121-2oc9qn3qb3o4r19qvi2ffr0pm1gq7503.apps.googleusercontent.com</string>\n</resources>|' android/app/src/main/res/values/strings.xml
           npx cap sync android
-
-      - name: Configure Notification Icon & AndroidManifest
-        run: |
-          mkdir -p android/app/src/main/res/drawable
-          mkdir -p android/app/src/main/res/values
-
-          cat << 'EOF' > android/app/src/main/res/drawable/ic_stat_leaf.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="24dp"
-              android:height="24dp"
-              android:viewportWidth="24"
-              android:viewportHeight="24">
-              <path
-                  android:fillColor="#FFFFFF"
-                  android:pathData="M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z" />
-          </vector>
-          EOF
-
-          cat << 'EOF' > android/app/src/main/res/values/leaf_colors.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="leaf_notification_color">#16A34A</color>
-          </resources>
-          EOF
-
-          python3 -c '
-          p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p).read()
-          meta = """        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_leaf" />
-                  <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/leaf_notification_color" />
-                  <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="leaf_earn_alerts" />
-              </application>"""
-          if "default_notification_icon" not in s:
-              open(p, "w").write(s.replace("</application>", meta))
-          '
+          npx cap update android || true
 
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug
 
       - name: Print Final APK SHA-1
         run: |
-          keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -i "SHA1:" || true
-          keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA1:" || true
+          keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -E "SHA1:|SHA256:"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -108,13 +71,10 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Deploy Admin & Web to Firebase Hosting
-        if: env.FIREBASE_SERVICE_ACCOUNT != ''
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: "${{ secrets.GITHUB_TOKEN }}"
           firebaseServiceAccount: "${{ secrets.FIREBASE_SERVICE_ACCOUNT }}"
-          projectId: leaf-earn-1
           channelId: live
+          projectId: leaf-earn-1
           
