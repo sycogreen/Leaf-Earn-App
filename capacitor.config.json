@@ -3,6 +3,9 @@
   "appName": "Leaf Earn",
   "webDir": "public",
   "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_leaf",
@@ -10,10 +13,6 @@
     },
     "PushNotifications": {
       "presentationOptions": ["badge", "sound", "alert"]
-    }
-    "FirebaseAuthentication": {
-      "skipNativeAuth": false,
-      "providers": ["google.com"]
     }
   }
 }
