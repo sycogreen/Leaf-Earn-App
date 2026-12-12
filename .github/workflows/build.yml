@@ -94,30 +94,18 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace
 
       - name: Print Final APK SHA-1
         run: |
-          {
-            echo "=== KEYSTORE DEBUG SHA-1 ==="
-            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android || true
-            echo "=== APK CERT SHA-1 ==="
-            keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk || true
-          } | tee sha1-fingerprint.txt
-          grep -i "SHA1:" sha1-fingerprint.txt || true
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -i "SHA1:" || true
+          keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA1:" || true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Leaf-Earn-Debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload SHA-1 Fingerprint
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Leaf-Earn-SHA1-Fingerprint
-          path: sha1-fingerprint.txt
 
       - name: Deploy Admin & Web to Firebase Hosting
         if: env.FIREBASE_SERVICE_ACCOUNT != ''
