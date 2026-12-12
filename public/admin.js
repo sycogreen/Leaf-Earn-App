@@ -181,7 +181,7 @@ async function load() {
       { id: "2", payment_method: "google_play", value_inr: 30, coins_required: 3000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
       { id: "3", payment_method: "google_play", value_inr: 50, coins_required: 5000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
       { id: "4", payment_method: "google_play", value_inr: 100, coins_required: 10000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
-      { id: "5", payment_method: "upi", value_inr: 10, coins_required: 1000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+      { id: "5", payment_method: "upi", value_inr: 30, coins_required: 3000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
       { id: "6", payment_method: "upi", value_inr: 50, coins_required: 5000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
       { id: "7", payment_method: "upi", value_inr: 100, coins_required: 10000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 }
     ];
@@ -830,7 +830,7 @@ function tasksV2() {
       </div>
       <div class="field"><label>Upload task image</label><input name="task_image_file" id="task-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><small>JPG, PNG, WebP or GIF · max 4 MB.</small><div id="task-image-preview" style="margin-top:9px"></div></div>
       <div class="field"><label>Thumbnail URL (optional fallback)</label><input name="thumbnail_url" type="text" placeholder="https://..."></div>
-      <div class="field"><label>Partner / Video URL</label><input name="external_url" type="url" placeholder="https://..."></div>
+      <div class="field"><label>Partner / Video URL</label><input name="external_url" type="text" placeholder="https://..."></div>
       <div class="field"><label>Description / Instructions</label><textarea name="description" rows="2" required maxlength="500"></textarea></div>
       <div class="field"><label>Requirements / verification notes</label><input name="requirements" maxlength="500"></div>
       <label style="font-size:12px"><input type="checkbox" name="active" checked> Active</label>
@@ -891,7 +891,7 @@ function packages() {
     const rows = state.data.packages.filter(p => (p.payment_method || "google_play") === method).map(p => `<tr><td>${num(p.coins_required)}</td><td>₹${num(p.value_inr)}</td><td><span class="tag ${p.active !== false ? "" : "neutral"}">${p.active !== false ? "Enabled" : "Disabled"}</span></td><td>${p.inventory_count === null || p.inventory_count === undefined ? "Manual / on-demand" : num(p.inventory_count)}</td><td>${num(p.per_user_limit || 2)}</td><td>${num(p.daily_limit || 100)}</td><td><button class="btn btn-sm btn-soft" data-admin="package-edit" data-id="${esc(p.id)}">Edit</button></td></tr>`).join("");
     return `<section class="panel payout-package-section"><h2>${method === "upi" ? "UPI Payout Packages" : "Google Play Gift Card Packages"}</h2>${table(["Coins required", "₹ value", "Status", "Inventory", "Per-user limit", "Daily limit", "Edit"], rows || '<tr><td colspan="7">No packages.</td></tr>')}</section>`;
   };
-  return `<div class="screen-title"><h1>Payout Packages (Gift Cards &amp; UPI)</h1><p>Configure each payout method independently, including coin cost, INR value and request limits.</p></div>
+  return `<div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h1>Payout Packages (Gift Cards &amp; UPI)</h1><p>Configure each payout method independently, including coin cost, INR value and request limits.</p></div><button type="button" class="btn btn-sm" data-admin="seed-standard-packages">Sync ₹30, ₹50 &amp; ₹100 Packages</button></div>
   ${section("google_play")}${section("upi")}
   <section class="panel"><h2>Add payout package</h2><form id="package-form"><div class="stats-grid">
     <div class="field"><label>Payment method</label><select name="payment_method"><option value="google_play">Google Play Gift Card</option><option value="upi">UPI Payout</option></select></div>
@@ -969,6 +969,13 @@ function referralTracking() {
 function announcements() {
   return `<div class="screen-title"><h1>Announcements</h1><p>Send an in-app &amp; push notification to all active users with page redirect.</p></div><div class="panel"><form id="announce-form">
     <div class="field"><label>Title</label><input name="title" required maxlength="100" placeholder="CPX Research Surveys Are Live!"></div>
+    <div class="field"><label>Notification Icon</label><select name="icon">
+      <option value="announcement">📣 Megaphone / Announcement</option>
+      <option value="coin">🪙 Gold Leaf Coin</option>
+      <option value="gift">🎁 Gift Box / Bonus</option>
+      <option value="trophy">🏆 Trophy / Contest</option>
+      <option value="bell">🔔 Bell / Alert</option>
+    </select></div>
     <div class="field"><label>Redirect Page (on notification tap)</label><select name="screen">
       <option value="home">Home Screen</option>
       <option value="surveys">Surveys (CPX Research)</option>
@@ -1294,6 +1301,22 @@ root.addEventListener("click", async e => {
       if (st === "rejected") await notifyUser(fb, uid, "Task review update", "Your task submission was reviewed and not approved.", "tasks");
       message("Submission updated.", true); await load();
     }
+    else if (a === "seed-standard-packages") {
+      const std = [
+        { id: "1", payment_method: "google_play", value_inr: 15, coins_required: 1500, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "2", payment_method: "google_play", value_inr: 30, coins_required: 3000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "3", payment_method: "google_play", value_inr: 50, coins_required: 5000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "4", payment_method: "google_play", value_inr: 100, coins_required: 10000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "5", payment_method: "upi", value_inr: 30, coins_required: 3000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "6", payment_method: "upi", value_inr: 50, coins_required: 5000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "7", payment_method: "upi", value_inr: 100, coins_required: 10000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 }
+      ];
+      for (const p of std) {
+        await fb.setDoc(fb.doc(fb.db, "packages", p.id), p, { merge: true });
+      }
+      message("₹30 (3,000), ₹50 (5,000) & ₹100 (10,000) packages synced!", true);
+      await load();
+    }
     else if (a === "package-edit") {
       const p = state.data.packages.find(x => String(x.id) === String(b.dataset.id));
       if (!p) return;
@@ -1373,14 +1396,10 @@ root.addEventListener("submit", async e => {
       const title = String(d.get("title") || "").trim();
       const body = String(d.get("body") || "").trim();
       const screen = String(d.get("screen") || "home").trim();
+      const icon = String(d.get("icon") || "announcement").trim();
       const nowIso = new Date().toISOString();
-      await fb.addDoc(fb.collection(fb.db, "announcements"), { title, body, screen, type: "announcement", created_at: nowIso });
-      for (const u of (state.data.users || [])) {
-        if (u.user_id) {
-          await notifyUser(fb, u.user_id, title, body, screen, "");
-        }
-      }
-      f.reset(); message("Announcement published & push sent to all users!", true);
+      await fb.addDoc(fb.collection(fb.db, "announcements"), { title, body, screen, icon, type: "announcement", created_at: nowIso });
+      f.reset(); message("Announcement published & push alert triggered for all users!", true);
     }
     else if (f.id === "cpx-logo-form") {
       const url = String(new FormData(f).get("image_url") || "").trim();
@@ -1388,24 +1407,34 @@ root.addEventListener("submit", async e => {
       message("CPX Research logo saved!", true); await load();
     }
     else if (f.id === "task-form") {
-      const d = new FormData(f), id = String(d.get("id") || "").trim();
-      const thumb = String(d.get("thumbnail_url") || "").trim();
-      if (thumb.length > 800000) { message("Task image is too large. Choose a smaller image."); return; }
-      const payload = {
-        title: String(d.get("title") || "").trim(),
-        category: String(d.get("category") || "App Offers").trim(),
-        reward_coins: Number(d.get("reward_coins") || 0),
-        video_duration_seconds: Number(d.get("video_duration_seconds") || 0),
-        thumbnail_url: thumb,
-        external_url: String(d.get("external_url") || "").trim(),
-        description: String(d.get("description") || "").trim(),
-        requirements: String(d.get("requirements") || "").trim(),
-        active: d.has("active")
-      };
-      if (id) await fb.updateDoc(fb.doc(fb.db, "tasks", id), payload);
-      else await fb.addDoc(fb.collection(fb.db, "tasks"), { ...payload, created_at: new Date().toISOString() });
-      f.reset();
-      message("Task created & saved!", true); await load();
+      const btn = document.getElementById("task-save-button");
+      if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+      try {
+        const d = new FormData(f), id = String(d.get("id") || "").trim();
+        const thumb = String(d.get("thumbnail_url") || "").trim();
+        if (thumb.length > 800000) { message("Task image is too large. Choose a smaller image."); return; }
+        const payload = {
+          title: String(d.get("title") || "").trim(),
+          category: String(d.get("category") || "App Offers").trim(),
+          reward_coins: Number(d.get("reward_coins") || 0),
+          video_duration_seconds: Number(d.get("video_duration_seconds") || 0),
+          thumbnail_url: thumb,
+          external_url: String(d.get("external_url") || "").trim(),
+          description: String(d.get("description") || "").trim(),
+          requirements: String(d.get("requirements") || "").trim(),
+          active: d.has("active")
+        };
+        if (!payload.title) { message("Enter a task title."); return; }
+        if (id) await fb.updateDoc(fb.doc(fb.db, "tasks", id), payload);
+        else await fb.addDoc(fb.collection(fb.db, "tasks"), { ...payload, created_at: new Date().toISOString() });
+        f.reset();
+        const prevBox = document.getElementById("task-image-preview");
+        if (prevBox) prevBox.innerHTML = "";
+        message("Task created & saved!", true);
+        await load();
+      } finally {
+        if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "Create task"; }
+      }
     }
     else if (f.id === "rewards-form") {
       const d = new FormData(f);

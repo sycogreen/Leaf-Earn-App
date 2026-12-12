@@ -185,7 +185,7 @@ const DEFAULT_PACKAGES=[
   {id:2,payment_method:"google_play",value_inr:30,coins_required:3000,active:true,inventory_count:null},
   {id:3,payment_method:"google_play",value_inr:50,coins_required:5000,active:true,inventory_count:null},
   {id:4,payment_method:"google_play",value_inr:100,coins_required:10000,active:true,inventory_count:null},
-  {id:5,payment_method:"upi",value_inr:10,coins_required:1000,active:true,inventory_count:null},
+  {id:5,payment_method:"upi",value_inr:30,coins_required:3000,active:true,inventory_count:null},
   {id:6,payment_method:"upi",value_inr:50,coins_required:5000,active:true,inventory_count:null},
   {id:7,payment_method:"upi",value_inr:100,coins_required:10000,active:true,inventory_count:null}
 ];
@@ -217,7 +217,23 @@ function generateMathQuestion(seq){
 }
 
 let notifUnsubscribe=null;
+let userDocUnsubscribe=null;
+function startRealtimeUserListener(uid,fb){
+  if(userDocUnsubscribe)return;
+  userDocUnsubscribe=fb.onSnapshot(fb.doc(fb.db,"users",uid),snap=>{
+    if(!snap.exists()||!state.data)return;
+    const u=snap.data();
+    const prevCoins=Number(state.data.wallet?.balance||0);
+    const nextCoins=Number(u.coins||0);
+    state.data.wallet.balance=nextCoins;
+    state.data.wallet.lifetime_earned=Number(u.lifetime_earned||state.data.wallet.lifetime_earned||0);
+    state.data.current_streak=Number(u.streak||state.data.current_streak||0);
+    state.data.rawUser={...(state.data.rawUser||{}),...u};
+    if(nextCoins!==prevCoins && !shouldPauseBackgroundRefresh())render();
+  },()=>{});
+}
 function startRealtimeNotificationListener(uid,fb){
+  startRealtimeUserListener(uid,fb);
   if(notifUnsubscribe)return;
   let initialLoad=true;
   const q=fb.query(fb.collection(fb.db,"users",uid,"notifications"),fb.orderBy("created_at","desc"),fb.limit(30));
@@ -278,10 +294,36 @@ async function loadFromFirestore(uid){
   const redemptions=redSnap.docs.map(d=>({id:d.id,...d.data()}));
   const myMigUid=u.migrated_from_doc?u.migrated_from_doc.replace(/^migrated_/,""):"";
   const referrals=refSnap.docs.map(d=>({id:d.id,...d.data()})).filter(r=>r.referrer_uid===uid||(myMigUid&&r.referrer_uid===myMigUid)||(u.email&&String(r.referrer_email||"").toLowerCase()===String(u.email).toLowerCase()));
-  const globalNotifs=annSnap.docs.map(d=>({id:"ann_"+d.id,type:"announcement",title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:false,screen:d.data().screen||"home"}));
-  const personalNotifs=userNotifSnap.docs.map(d=>{seenSystemNotifIds.add(d.id);return {id:d.id,title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:!!d.data().is_read,code:d.data().code||"",screen:d.data().screen||"wallet"}});
+  let readAnnIds=new Set();
+  try{readAnnIds=new Set(JSON.parse(localStorage.getItem("leaf_read_ann_"+uid)||"[]"))}catch(e){}
+  const globalNotifs=annSnap.docs.map(d=>{
+    const aid="ann_"+d.id;
+    return {id:aid,ann_raw_id:d.id,type:"announcement",icon:d.data().icon||"announcement",title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:readAnnIds.has(aid),screen:d.data().screen||"home"};
+  });
+  const annSignatures=new Set(globalNotifs.map(g=>`${String(g.title||"").trim()}::${String(g.body||"").trim()}`));
+  const personalNotifs=userNotifSnap.docs
+    .filter(d=>{
+      const dd=d.data()||{};
+      if(dd.ann_id)return false;
+      const sig=`${String(dd.title||"").trim()}::${String(dd.body||"").trim()}`;
+      return !annSignatures.has(sig);
+    })
+    .map(d=>{seenSystemNotifIds.add(d.id);return {id:d.id,type:d.data().type||"",icon:d.data().icon||"",title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:!!d.data().is_read,code:d.data().code||"",screen:d.data().screen||"wallet"}});
   const notifications=[...personalNotifs,...globalNotifs].sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
   const checkins=chkSnap.docs.map(d=>({id:d.id,...d.data()}));
+  if(checkins.length>0){
+    const distinctDates=[...new Set(checkins.map(c=>String(c.checkin_date||"")).filter(Boolean))];
+    fb.getDocs(fb.query(fb.collection(fb.db,"referrals"),fb.where("referred_uid","==",uid))).then(rs=>{
+      rs.docs.forEach(rd=>{
+        const rdata=rd.data()||{};
+        const mergedDates=[...new Set([...(Array.isArray(rdata.checkin_dates)?rdata.checkin_dates:[]),...distinctDates])];
+        const targetDays=Math.min(3,mergedDates.length);
+        if(targetDays>Number(rdata.checkin_days||0)){
+          fb.updateDoc(fb.doc(fb.db,"referrals",rd.id),{checkin_dates:mergedDates,checkin_days:targetDays}).catch(()=>{});
+        }
+      });
+    }).catch(()=>{});
+  }
   const tasks=taskSnap.docs.map(d=>({id:d.id,...d.data()})).filter(t=>t.active!==false&&!t.deleted_at);
   const packages=pkgSnap.docs.length?pkgSnap.docs.map(d=>({id:d.id,...d.data()})):DEFAULT_PACKAGES;
 
@@ -452,15 +494,20 @@ async function postAction(action,extra={}){
       await fb.addDoc(fb.collection(fb.db,"users",uid,"checkins"),{checkin_date:todayStr,day_number:nextStreak,reward_coins:reward,created_at:new Date().toISOString()});
       await recordTx(`Daily Check-in (Day ${nextStreak})`,reward);
       try{
-        const refsSnap=await fb.getDocs(fb.query(fb.collection(fb.db,"referrals"),fb.where("referred_uid","==",uid)));
-        for(const rd of refsSnap.docs){
+        const allRefs=await fb.getDocs(fb.collection(fb.db,"referrals"));
+        const myEmail=String(state.data?.user?.email||"").toLowerCase();
+        for(const rd of allRefs.docs){
           const rdata=rd.data()||{};
-          const daysList=Array.isArray(rdata.checkin_dates)?rdata.checkin_dates:[];
-          if(!daysList.includes(todayStr)){
-            const nextDates=[...daysList,todayStr];
+          const matchesUid=String(rdata.referred_uid||"")===uid;
+          const matchesEmail=myEmail&&String(rdata.referred_email||"").toLowerCase()===myEmail;
+          if(matchesUid||matchesEmail){
+            const prevDates=Array.isArray(rdata.checkin_dates)?rdata.checkin_dates:[];
+            const nextDates=prevDates.includes(todayStr)?prevDates:[...prevDates,todayStr];
+            const newCount=Math.min(3,Math.max(nextDates.length,Number(rdata.checkin_days||0)+(prevDates.includes(todayStr)?0:1)));
             await fb.updateDoc(fb.doc(fb.db,"referrals",rd.id),{
+              referred_uid:uid,
               checkin_dates:nextDates,
-              checkin_days:Math.min(3,Math.max(Number(rdata.checkin_days||0)+1,nextDates.length)),
+              checkin_days:newCount,
               last_checkin_date:todayStr
             });
           }
@@ -569,10 +616,15 @@ async function postAction(action,extra={}){
 }
 
 let lastExitAttempt=0;
+const viewStack=[{view:"home",tab:"home"}];
 function pushScreenHistory(view,tab){
+  const top=viewStack[viewStack.length-1];
+  if(!top||top.view!==view){
+    viewStack.push({view,tab});
+    if(viewStack.length>30)viewStack.shift();
+  }
   try{
-    const current=history.state?.leafIndex??0;
-    history.pushState({leafEarn:true,leafIndex:current+1,view,tab},"",location.pathname+location.search+"#"+view);
+    history.pushState({leafEarn:true,leafIndex:viewStack.length,view,tab},"",location.pathname+location.search+"#"+view);
   }catch(e){}
 }
 function handleInAppBack(){
@@ -580,19 +632,18 @@ function handleInAppBack(){
     if(state.modal==="reward-cooldown"&&Number(state.modalData?.cooldownEndTime||0)>Date.now())return true;
     state.modal="";state.modalData=null;render();return true;
   }
-  if(state.view==="public-profile"){
-    state.view=state.publicProfilePrevious||"leaderboard";state.publicProfile=null;render();return true;
-  }
-  if(state.view==="wallet-withdrawals"||state.view==="wallet-coins"){
-    state.view="wallet";state.tab="wallet";render();return true;
-  }
-  if(["settings","report","suggest","privacy","terms","about","support"].includes(state.view)){
-    if(["report","suggest","privacy","terms","about","support"].includes(state.view)){
-      state.view="settings";state.tab="profile";render();return true;
-    }
-    state.view="profile";state.tab="profile";render();return true;
+  if(viewStack.length>1){
+    viewStack.pop();
+    const prev=viewStack[viewStack.length-1];
+    state.view=prev.view;
+    state.tab=prev.tab||(navItems.some(x=>x[0]===prev.view)?prev.view:state.tab);
+    if(state.view!=="public-profile")state.publicProfile=null;
+    render();
+    return true;
   }
   if(state.view!=="home"){
+    viewStack.length=0;
+    viewStack.push({view:"home",tab:"home"});
     state.view="home";state.tab="home";render();return true;
   }
   const now=Date.now();
@@ -603,7 +654,7 @@ function handleInAppBack(){
 }
 window.addEventListener("popstate",()=>{
   if(handleInAppBack()){
-    pushScreenHistory(state.view,state.tab);
+    try{history.pushState({leafEarn:true,leafIndex:viewStack.length,view:state.view,tab:state.tab},"",location.pathname+location.search+"#"+state.view)}catch(e){}
   }
 });
 document.addEventListener("backbutton",e=>{
@@ -618,10 +669,11 @@ if(window.Capacitor?.Plugins?.App?.addListener){
 }
 
 function navTo(view){
+  const nextTab=navItems.some(x=>x[0]===view)?view:state.tab;
   state.view=view;
-  if(navItems.some(x=>x[0]===view))state.tab=view;
+  state.tab=nextTab;
   state.modal="";
-  pushScreenHistory(state.view,state.tab);
+  pushScreenHistory(view,nextTab);
   render();
   if(view==="leaderboard")loadLeaderboard();
   if(view==="wallet")refresh().catch(()=>{});
@@ -867,7 +919,10 @@ function renderLeaderboard(){
   const prizeValues={1:800,2:600,3:500};
   const podiumSlot=(u,rank)=>{
     const medal=rank===1?"gold":rank===2?"silver":"bronze",reward=prizeValues[rank],circleSz=rank===1?66:54;
-    if(!u)return '<div class="podium-slot podium-'+medal+' podium-open"><div class="podium-person"><div class="podium-avatar podium-avatar-'+medal+'" style="width:'+circleSz+'px;height:'+circleSz+'px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;'+OPEN_CIRCLE_STYLE[medal]+'"><span class="podium-open-icon" style="font-size:24px;font-weight:800;line-height:1">＋</span></div><strong>Open Spot</strong><small>Waiting for a player</small><span class="podium-prize">🪙 '+reward+'</span></div><div class="podium-step"><b>#'+rank+'</b><span>Open Spot · '+reward+' coins</span></div></div>';
+    if(!u){
+      const crownOpen=rank===1?'<div class="podium-crown"><svg class="podium-crown-svg" viewBox="0 0 64 48" role="img" aria-label="Champion crown"><defs><linearGradient id="championGoldOpen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff4b0"/><stop offset=".32" stop-color="#f8d56d"/><stop offset=".68" stop-color="#c78a20"/><stop offset="1" stop-color="#fff0a0"/></linearGradient></defs><path d="M8 13 19 23 31 5l13 18 12-10-5 26H13Z" fill="url(#championGoldOpen)" stroke="#fff0a6" stroke-width="1.6" stroke-linejoin="round"/><path d="M13 33h37l-2 7H15Z" fill="#b87918" stroke="#f9df8c" stroke-width="1.3"/></svg></div>':'';
+      return '<div class="podium-slot podium-'+medal+' podium-open"><div class="podium-person">'+crownOpen+'<div class="podium-avatar podium-avatar-'+medal+'" style="width:'+circleSz+'px;height:'+circleSz+'px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;'+OPEN_CIRCLE_STYLE[medal]+'"><span class="podium-open-icon" style="font-size:26px;font-weight:800;line-height:1">＋</span></div><strong>Open Spot</strong><small>Waiting for a player</small><span class="podium-prize">🪙 '+reward+'</span></div><div class="podium-step"><b>#'+rank+'</b><span>Open Spot · '+reward+' coins</span></div></div>';
+    }
     const crown=rank===1?'<svg class="podium-crown-svg" viewBox="0 0 64 48" role="img" aria-label="Champion crown"><defs><linearGradient id="championGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff4b0"/><stop offset=".32" stop-color="#f8d56d"/><stop offset=".68" stop-color="#c78a20"/><stop offset="1" stop-color="#fff0a0"/></linearGradient><filter id="championGlow" x="-40%" y="-50%" width="180%" height="200%"><feGaussianBlur stdDeviation="2.4" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><path d="M8 13 19 23 31 5l13 18 12-10-5 26H13Z" fill="url(#championGold)" stroke="#fff0a6" stroke-width="1.6" stroke-linejoin="round" filter="url(#championGlow)"/><path d="M13 33h37l-2 7H15Z" fill="#b87918" stroke="#f9df8c" stroke-width="1.3"/><circle cx="8" cy="12" r="3.2" fill="#fff2a6"/><circle cx="31" cy="5" r="3.4" fill="#fff6c4"/><circle cx="56" cy="12" r="3.2" fill="#fff2a6"/><path d="m20 26 11-16 12 16" fill="none" stroke="#fff8d7" stroke-width="1.5" opacity=".85"/></svg>':'';
     return '<div class="podium-slot podium-'+medal+'"><div class="podium-person"><div class="podium-crown">'+crown+'</div><button type="button" class="podium-avatar podium-avatar-'+medal+'" data-action="open-public-profile" data-user-id="'+esc(u.profile_user_id||"")+'" data-username="'+esc(u.profile_username||"")+'">'+AvatarWithFrame(u,circleSz)+'</button><strong class="name-style-'+esc(u.name_style_id)+'">'+esc(u.display_name)+(u.is_me?' <i>You</i>':'')+'</strong><small>'+esc(u.profile_username)+'</small><b class="podium-coins"><img src="/assets/leaf-coin.webp" width="17" height="17">'+num(u.weekly_coins)+'</b><span class="podium-prize">'+(rank===1?"🏆 ":"")+num(reward)+'</span></div><div class="podium-step"><b>#'+rank+'</b><span>'+(rank===1?"CHAMPION":rank===2?"RUNNER-UP":"THIRD PLACE")+'</span></div></div>';
   };
@@ -960,6 +1015,7 @@ function renderSettings(){
   '<section class="xp-settings-summary"><div class="xp-settings-avatar">'+AvatarWithFrame({avatar_id:pg.avatar_id,frame_class:({bronze_basic:"bronze",silver_metallic:"silver",gold_radiant:"gold",diamond_frame:"diamond",emerald_crown:"emerald"})[pg.equipped_frame_id]||pg.current_tier||"bronze"},48)+'</div><div class="xp-settings-identity"><b>'+esc(pg.display_name)+'</b><span>'+esc(account?.email||"")+'</span><small>Member since '+date(account?.created_at)+'</small></div><button class="xp-settings-edit" data-action="edit-profile">✎</button></section>'+
   '<section class="xp-settings-group"><h3>Privacy &amp; Visibility</h3>'+toggle("privacy","is_public","Public profile",p.is_public!==false,"🌐")+toggle("privacy","show_on_leaderboard","Show display name on leaderboard",p.show_on_leaderboard!==false,"🏆")+toggle("privacy","show_featured_badges","Show featured badges",p.show_featured_badges!==false,"🏅")+'</section>'+
   '<section class="xp-settings-group"><h3>Notifications</h3>'+toggle("notification","checkin","Daily check-in",n.checkin!==false,"📅")+toggle("notification","achievements","Achievements",n.achievements!==false,"🏅")+toggle("notification","contest","Weekly contest",n.contest!==false,"🏆")+toggle("notification","referrals","Referrals",n.referrals!==false,"🌱")+toggle("notification","redemptions","Redemptions",n.redemptions!==false,"🎁")+toggle("notification","security","Security alerts",n.security!==false,"🔒")+toggle("notification","messages","Announcements & messages",n.messages!==false,"💬")+'</section>'+
+  '<div style="margin:14px 0"><button type="button" class="btn" data-action="save-settings-btn" style="width:100%">Save Settings</button></div>'+
   '<section class="xp-settings-group"><h3>Support &amp; Legal</h3>'+link("Terms & Conditions","📄","open","terms")+link("Privacy Policy","🔒","open","privacy")+link("Help & Support","💬","open","support")+link("About Leaf Earn","ℹ️","open","about")+link("Report a Bug","🐞","open","report")+link("Suggest an Idea","💡","open","suggest")+'</section>'+
   '<section class="xp-settings-account-actions"><button data-action="signout">Sign out on this device</button><button data-action="delete-account">Request account deletion</button></section>';
 }
@@ -1020,8 +1076,13 @@ function renderNotifications(){
   const filtered=filter==="all"?ns:ns.filter(n=>category(n)===filter);
   const notifIcon=n=>{
     const t=(String(n.title||"")+" "+String(n.body||"")).toLowerCase();
+    const chosen=String(n.icon||"").toLowerCase();
     const svg=b=>'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+b+'</svg>';
-    if(String(n.id||"").startsWith("ann_")||n.type==="announcement"||/announcement|surveys are live|survey are live|notice/.test(t))return [svg('<path d="m3 11 18-5v12L3 13v-2Z"/><path d="M11 15 13 21h3l-2-7M5 14l1 5h3l-1-5"/>'),"announcement"];
+    if(chosen==="coin")return ['<img src="/assets/leaf-coin-gold.webp" alt="" width="26" height="26" style="display:block;width:26px;height:26px;object-fit:contain">',"coin"];
+    if(chosen==="gift")return [svg('<path d="M20 12v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8M3 7h18v5H3zM12 7v14"/>'),"promo"];
+    if(chosen==="trophy")return [svg('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4Z"/>'),"announcement"];
+    if(chosen==="bell")return [svg('<path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>'),"system"];
+    if(chosen==="announcement"||String(n.id||"").startsWith("ann_")||n.type==="announcement"||/announcement|surveys are live|survey are live|notice/.test(t))return [svg('<path d="m3 11 18-5v12L3 13v-2Z"/><path d="M11 15 13 21h3l-2-7M5 14l1 5h3l-1-5"/>'),"announcement"];
     if(/withdraw|redemption|gift.?card|payout|upi|rejected|approved|processing/.test(t))return [svg('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h4"/>'),"redemption"];
     if(/promo|coupon|gift|mystery box|bonus/.test(t))return [svg('<path d="M20 12v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8M3 7h18v5H3zM12 7v14"/>'),"promo"];
     if(/coin|reward|credit|survey/.test(t))return ['<img src="/assets/leaf-coin-gold.webp" alt="" width="26" height="26" style="display:block;width:26px;height:26px;object-fit:contain">',"coin"];
@@ -1174,7 +1235,13 @@ function startUnifiedCooldown(reward,source="reward",rewardLabel="Coins"){
 
 async function runRewardAction(action,extra={}){
   try{
-    if(action==="claim_daily"){const r=await postAction("claim_daily");startUnifiedCooldown(r.reward,"daily-checkin","Coins");refresh().catch(()=>{})}
+    if(action==="claim_daily"){
+      const r=await postAction("claim_daily");
+      state.data.wallet.balance=Number(state.data.wallet.balance||0)+Number(r.reward||0);
+      state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+Number(r.reward||0);
+      startUnifiedCooldown(r.reward,"daily-checkin","Coins");
+      refresh().catch(()=>{});
+    }
     else if(action==="spin"){
       if(state.spinInProgress)return;
       state.spinInProgress=true;
@@ -1267,18 +1334,32 @@ root.addEventListener("click",async e=>{
   else if(a==="notification-filter"){state.notificationFilter=["all","rewards","contests"].includes(b.dataset.filter)?b.dataset.filter:"all";render()}
   else if(a==="read-all"){
     try{
-      const fb=await getFb();
+      const fb=await getFb(),uid=state.session.uid;
       const unread=(state.data.notifications||[]).filter(n=>!n.is_read&&!String(n.id).startsWith("ann_"));
-      await Promise.all(unread.map(n=>fb.updateDoc(fb.doc(fb.db,"users",state.session.uid,"notifications",n.id),{is_read:true}).catch(()=>{})));
+      await Promise.all(unread.map(n=>fb.updateDoc(fb.doc(fb.db,"users",uid,"notifications",n.id),{is_read:true}).catch(()=>{})));
+      const annIds=(state.data.notifications||[]).filter(n=>String(n.id).startsWith("ann_")).map(n=>n.id);
+      try{
+        const prev=JSON.parse(localStorage.getItem("leaf_read_ann_"+uid)||"[]");
+        localStorage.setItem("leaf_read_ann_"+uid,JSON.stringify([...new Set([...prev,...annIds])]));
+      }catch(e){}
       state.data.notifications=(state.data.notifications||[]).map(n=>({...n,is_read:true}));
       state.data.unread_notifications=0;
       toast("Notifications marked as read.");render();
     }catch(err){}
   }
   else if(a==="notif-tap"){
-    const nid=b.dataset.id;
-    if(nid&&!String(nid).startsWith("ann_")){
-      getFb().then(fb=>fb.updateDoc(fb.doc(fb.db,"users",state.session.uid,"notifications",nid),{is_read:true})).catch(()=>{});
+    const nid=b.dataset.id,uid=state.session.uid;
+    if(nid){
+      if(String(nid).startsWith("ann_")){
+        try{
+          const prev=JSON.parse(localStorage.getItem("leaf_read_ann_"+uid)||"[]");
+          localStorage.setItem("leaf_read_ann_"+uid,JSON.stringify([...new Set([...prev,nid])]));
+        }catch(e){}
+      }else{
+        getFb().then(fb=>fb.updateDoc(fb.doc(fb.db,"users",uid,"notifications",nid),{is_read:true})).catch(()=>{});
+      }
+      state.data.notifications=(state.data.notifications||[]).map(n=>n.id===nid?{...n,is_read:true}:n);
+      state.data.unread_notifications=state.data.notifications.filter(n=>!n.is_read).length;
     }
     if(b.dataset.code){try{await navigator.clipboard.writeText(b.dataset.code);toast("Redeem code copied: "+b.dataset.code)}catch(err){}}
     navTo(b.dataset.screen||"home");
@@ -1304,7 +1385,8 @@ root.addEventListener("click",async e=>{
     }catch(err){toast("Could not update follow status.")}finally{if(b.isConnected)b.disabled=false;}
   }
   else if(a==="cpx-home"){navTo("home");refresh().catch(()=>{});}
-  else if(a==="brand-home"||a==="back")navTo("home");
+  else if(a==="brand-home")navTo("home");
+  else if(a==="back"){if(!handleInAppBack())navTo("home");}
   else if(a==="inbox-open"||a==="profile-dm-soon")toast("Direct Messages coming soon!");
   else if(a==="profile-badges-tab"){state.profileBadgeTab=b.dataset.badgeTab==="secret"?"secret":"achievements";render()}
   else if(a==="profile-search-toggle"){state.userSearchOpen=!state.userSearchOpen;render()}
@@ -1320,7 +1402,7 @@ root.addEventListener("click",async e=>{
   else if(a==="scratch")showRewardAdGate("scratch");
   else if(a==="quiz-answer")runRewardAction("quiz_answer",{answer_index:Number(b.dataset.index)});
   else if(a==="seed-claim")showRewardAdGate("seed_claim");
-  else if(a==="mystery-box"){try{const r=await postAction("mystery_box");await refresh();state.modal="mystery-win";state.modalData={reward:r.reward};render()}catch(err){toast(err.message)}}
+  else if(a==="mystery-box"){try{const r=await postAction("mystery_box");state.data.wallet.balance=Number(state.data.wallet.balance||0)+Number(r.reward||0);state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+Number(r.reward||0);state.data.engagement.mystery_claimed=true;state.modal="mystery-win";state.modalData={reward:r.reward};render();refresh().catch(()=>{})}catch(err){toast(err.message)}}
   else if(a==="promo-apply"){
     const input=document.getElementById("promo-code-input");
     const code=String(input?.value||"").trim();
@@ -1330,9 +1412,12 @@ root.addEventListener("click",async e=>{
       state.busy=false;
       const r=await postAction("promo_redeem",{code});
       if(input)input.value="";
+      state.data.wallet.balance=Number(state.data.wallet.balance||0)+Number(r.reward||0);
+      state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+Number(r.reward||0);
+      render();
       const msg="Promo code applied! +"+r.reward+" coins credited.";
       toast(msg);
-      await refresh();
+      refresh().catch(()=>{});
       const box=document.getElementById("promo-inline-msg");
       if(box){box.textContent="✓ "+msg;box.style.display="block";box.style.background="#ecfdf5";box.style.color="#15803d";box.style.border="1px solid #86efac";}
     }catch(err){
@@ -1347,7 +1432,7 @@ root.addEventListener("click",async e=>{
   }
   else if(a==="telegram-join"){window.open(state.data.settings.telegram_channel_url||"https://t.me/LeafEarnOfficial","_blank")}
   else if(a==="telegram-open"){window.open(state.data.settings.telegram_channel_url||"https://t.me/LeafEarnOfficial","_blank");setTimeout(()=>{state.telegramReady=true;render()},5000)}
-  else if(a==="telegram-claim"){try{await postAction("telegram_claim");toast("Telegram bonus claimed · +10 coins");await refresh()}catch(err){toast(err.message)}}
+  else if(a==="telegram-claim"){try{await postAction("telegram_claim");state.data.wallet.balance=Number(state.data.wallet.balance||0)+10;state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+10;state.data.user.telegram_joined=true;render();toast("Telegram bonus claimed · +10 coins");refresh().catch(()=>{})}catch(err){toast(err.message)}}
   else if(a==="copy-code"){await navigator.clipboard.writeText(state.data.user.referral_code);toast("Referral code copied.")}
   else if(a==="copy-link"){
     const baseApk=String(state.data.settings?.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk").trim();
@@ -1383,6 +1468,18 @@ root.addEventListener("click",async e=>{
       });
       state.modal="";state.modalData=null;toast("Withdrawal request submitted!");await refresh();
     }catch(err){toast(err.message);b.disabled=false}
+  }
+  else if(a==="save-settings-btn"){
+    try{
+      const fb=await getFb(),pg=state.profile?.profile||{};
+      const privacy={...(pg.privacy_settings||{})},notifications={...(pg.notification_settings||{})};
+      document.querySelectorAll("[data-setting-group]").forEach(inp=>{
+        if(inp.dataset.settingGroup==="privacy")privacy[inp.dataset.settingKey]=inp.checked;
+        else notifications[inp.dataset.settingKey]=inp.checked;
+      });
+      await fb.updateDoc(fb.doc(fb.db,"users",state.session.uid),{privacy_settings:privacy,notification_settings:notifications});
+      toast("Settings saved!");await refresh();
+    }catch(err){toast("Could not save settings.")}
   }
   else if(a==="signout"){const fb=await getFb();await fb.signOutHybrid();location.replace("/login.html")}
 });
