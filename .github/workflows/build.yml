@@ -27,8 +27,8 @@ jobs:
 
       - name: Install dependencies & Capacitor plugins
         run: |
-          npm install
-          npm install --no-save @capacitor/core @capacitor/android @capacitor/app @capacitor/local-notifications @capacitor/push-notifications @capacitor-firebase/authentication firebase
+          npm install --legacy-peer-deps
+          npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/android @capacitor/app @capacitor/local-notifications @capacitor/push-notifications @capacitor-firebase/authentication firebase
 
       - name: Add Android platform & sync web assets
         run: |
