@@ -4,6 +4,13 @@
   "webDir": "public",
   "bundledWebRuntime": false,
   "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_leaf",
+      "iconColor": "#16A34A"
+    },
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
     "FirebaseAuthentication": {
       "skipNativeAuth": false,
       "providers": ["google.com"]
