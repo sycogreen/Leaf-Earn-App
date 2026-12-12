@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Setup Node.js
@@ -40,7 +40,7 @@ jobs:
               -dname "CN=Leaf Earn Debug,OU=Mobile,O=LeafEarn,L=Kurukshetra,S=Haryana,C=IN"
           fi
 
-      - name: Install Capacitor, Notifications & Firebase dependencies
+      - name: Install Capacitor, Notifications, Unity Ads & Firebase
         run: |
           npm install --legacy-peer-deps
           npm install --no-save --legacy-peer-deps @capacitor/core @capacitor/android @capacitor/app @capacitor/local-notifications @capacitor/push-notifications @capacitor-firebase/authentication firebase
@@ -106,7 +106,7 @@ jobs:
           } | tee sha1-fingerprint.txt
           grep -i "SHA1:" sha1-fingerprint.txt || true
 
-      - name: Upload APK & SHA-1 Artifacts
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Leaf-Earn-Debug-APK
