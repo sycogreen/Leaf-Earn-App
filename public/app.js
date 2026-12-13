@@ -949,7 +949,7 @@ function renderLeaderboard(){
 
 function renderRefer(){
   const d=state.data,code=String(d.user.referral_code||"").toUpperCase();
-  const baseApk=String(d.settings?.app_update?.download_url||d.settings?.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk").trim();
+  const baseApk=String(d.settings?.referral_landing_url||"https://leaf-earn-1.web.app/download").trim();
   const sep=baseApk.includes("?")?"&":"?";
   const url=baseApk+sep+"ref="+encodeURIComponent(code);
   const qualified=d.referrals.filter(x=>x.status==="rewarded"||Number(x.checkin_days||0)>=3).length;
@@ -1465,7 +1465,7 @@ root.addEventListener("click",async e=>{
   else if(a==="telegram-claim"){try{await postAction("telegram_claim");state.data.wallet.balance=Number(state.data.wallet.balance||0)+10;state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+10;state.data.user.telegram_joined=true;render();toast("Telegram bonus claimed · +10 coins");refresh().catch(()=>{})}catch(err){toast(err.message)}}
   else if(a==="copy-code"){await navigator.clipboard.writeText(state.data.user.referral_code);toast("Referral code copied.")}
   else if(a==="copy-link"){
-    const baseApk=String(state.data.settings?.app_update?.download_url||state.data.settings?.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk").trim();
+    const baseApk=String(state.data.settings?.referral_landing_url||"https://leaf-earn-1.web.app/download").trim();
     const sep=baseApk.includes("?")?"&":"?";
     const url=baseApk+sep+"ref="+encodeURIComponent(state.data.user.referral_code);
     await navigator.clipboard.writeText(url);toast("Link Copied!");

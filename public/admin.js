@@ -975,7 +975,7 @@ function tasksV2() {
       <div class="field"><label id="task-req-label">Watch Notes / Instructions</label><input name="requirements" maxlength="500" placeholder="Optional verification notes"></div>
       <label style="font-size:12px"><input type="checkbox" name="active" checked> Active</label>
       <p class="notice" id="task-category-notice" style="margin:10px 0">YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit" class="btn" id="task-save-button">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="task-save-button" data-admin="task-save-direct">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div><div id="task-inline-feedback" role="status" aria-live="polite" style="display:none;margin-top:12px;padding:11px 14px;border-radius:12px;font-size:13px;font-weight:800"></div>
     </form>
   </section>
   <div class="section-head task-catalogue-head"><h2>Task catalogue</h2><button type="button" class="btn btn-sm btn-line" data-admin="tasks-archived-toggle">${state.showArchivedTasks ? "Show Active Tasks" : `Show Archived (${num(archivedCount)})`}</button></div>
@@ -1325,6 +1325,7 @@ root.addEventListener("click", async e => {
 
   try {
     if (a === "export-full-backup") { exportFullBackupJson(); }
+    else if (a === "task-save-direct") { await handleSaveTaskForm(fb); }
     else if (a === "distribute-top10") {
       const c = state.data.contest || {};
       const weekKey = c.last_week_key;
@@ -1545,6 +1546,82 @@ root.addEventListener("click", async e => {
   }
 });
 
+function showTaskFeedback(text, ok = false) {
+  message(text, ok);
+  const box = document.getElementById("task-inline-feedback");
+  if (box) {
+    box.textContent = (ok ? "✓ " : "✕ ") + text;
+    box.style.display = "block";
+    box.style.background = ok ? "#ecfdf5" : "#fef2f2";
+    box.style.color = ok ? "#15803d" : "#b91c1c";
+    box.style.border = ok ? "1px solid #86efac" : "1px solid #fecaca";
+  }
+}
+
+async function handleSaveTaskForm(fb) {
+  const f = document.getElementById("task-form");
+  if (!f) { showTaskFeedback("Task not created: form not found."); return; }
+  const btn = document.getElementById("task-save-button");
+  if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+  try {
+    const d = new FormData(f), id = String(d.get("id") || "").trim();
+    const thumb = String(d.get("thumbnail_url") || "").trim();
+    if (thumb.length > 900000) {
+      showTaskFeedback("Task not created: image size is too large (max ~850 KB).");
+      return;
+    }
+    const cat = String(d.get("category") || "YouTube / Video Watch").trim();
+    const isVid = /video/i.test(cat);
+    const titleVal = String(d.get("title") || "").trim();
+    const descVal = String(d.get("description") || "").trim();
+    const urlVal = String(d.get("external_url") || "").trim();
+    if (!titleVal) {
+      showTaskFeedback("Task not created: please enter a task title.");
+      return;
+    }
+    if (urlVal && !/^https?:\/\/.+/i.test(urlVal)) {
+      showTaskFeedback(isVid ? "Task not created: invalid video link (must start with https://)." : "Task not created: invalid partner URL (must start with https://).");
+      return;
+    }
+    if (!descVal) {
+      showTaskFeedback("Task not created: please enter description / instructions.");
+      return;
+    }
+    const taskDocId = id || ("task_" + Date.now());
+    const payload = {
+      id: taskDocId,
+      title: titleVal,
+      category: cat,
+      partner_name: String(d.get("partner_name") || "").trim(),
+      image_ratio: isVid ? "3:2" : "2:2",
+      reward_coins: Number(d.get("reward_coins") || 0),
+      video_duration_seconds: isVid ? Number(d.get("video_duration_seconds") || 0) : 0,
+      thumbnail_url: thumb,
+      external_url: urlVal,
+      description: descVal,
+      requirements: String(d.get("requirements") || "").trim(),
+      active: d.has("active"),
+      deleted_at: null
+    };
+    if (id) {
+      await fb.setDoc(fb.doc(fb.db, "tasks", taskDocId), payload, { merge: true });
+      showTaskFeedback("Task updated & saved!", true);
+    } else {
+      await fb.setDoc(fb.doc(fb.db, "tasks", taskDocId), { ...payload, created_at: new Date().toISOString() });
+      showTaskFeedback("Task created & saved!", true);
+    }
+    f.reset();
+    if (f.elements.id) f.elements.id.value = "";
+    const prevBox = document.getElementById("task-image-preview");
+    if (prevBox) prevBox.innerHTML = "";
+    await load();
+  } catch (taskErr) {
+    showTaskFeedback("Task not created: " + (taskErr?.message || "Firestore permission or network error."));
+  } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "Create task"; }
+  }
+}
+
 root.addEventListener("submit", async e => {
   e.preventDefault();
   const f = e.target, fb = await getFb();
@@ -1602,51 +1679,7 @@ root.addEventListener("submit", async e => {
       message("CPX Research logo saved!", true); await load();
     }
     else if (f.id === "task-form") {
-      const btn = document.getElementById("task-save-button");
-      if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
-      try {
-        const d = new FormData(f), id = String(d.get("id") || "").trim();
-        const thumb = String(d.get("thumbnail_url") || "").trim();
-        if (thumb.length > 900000) { message("Task image is too large. Please upload a smaller image."); return; }
-        const cat = String(d.get("category") || "YouTube / Video Watch").trim();
-        const isVid = /video/i.test(cat);
-        const titleVal = String(d.get("title") || "").trim();
-        const descVal = String(d.get("description") || "").trim();
-        if (!titleVal) { message("Enter a task title."); return; }
-        if (!descVal) { message("Enter task description / instructions."); return; }
-        const taskDocId = id || ("task_" + Date.now());
-        const payload = {
-          id: taskDocId,
-          title: titleVal,
-          category: cat,
-          partner_name: String(d.get("partner_name") || "").trim(),
-          image_ratio: isVid ? "3:2" : "2:2",
-          reward_coins: Number(d.get("reward_coins") || 0),
-          video_duration_seconds: isVid ? Number(d.get("video_duration_seconds") || 0) : 0,
-          thumbnail_url: thumb,
-          external_url: String(d.get("external_url") || "").trim(),
-          description: descVal,
-          requirements: String(d.get("requirements") || "").trim(),
-          active: d.has("active"),
-          deleted_at: null
-        };
-        if (id) {
-          await fb.setDoc(fb.doc(fb.db, "tasks", taskDocId), payload, { merge: true });
-          message("Task updated!", true);
-        } else {
-          await fb.setDoc(fb.doc(fb.db, "tasks", taskDocId), { ...payload, created_at: new Date().toISOString() });
-          message("Task created & saved!", true);
-        }
-        f.reset();
-        if (f.elements.id) f.elements.id.value = "";
-        const prevBox = document.getElementById("task-image-preview");
-        if (prevBox) prevBox.innerHTML = "";
-        await load();
-      } catch (taskErr) {
-        message("Task save error: " + (taskErr?.message || "Failed"));
-      } finally {
-        if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "Create task"; }
-      }
+      await handleSaveTaskForm(fb);
     }
     else if (f.id === "rewards-form") {
       const d = new FormData(f);

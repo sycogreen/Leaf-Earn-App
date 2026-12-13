@@ -92,14 +92,14 @@
 <script>
 (function(){
   try {
-    var code=(new URLSearchParams(window.location.search).get("ref")||"").trim().toUpperCase();
+    var sp=new URLSearchParams(window.location.search);var code=(sp.get("ref")||sp.get("code")||"").trim().toUpperCase();
     if(!/^[A-Z0-9_-]{3,16}$/.test(code)) return;
     localStorage.setItem("leaf_pending_referral_code",code);
     var banner=document.getElementById("referral-invite-banner");
     var copy=document.getElementById("referral-invite-copy");
     var button=document.getElementById("referral-copy-code");
     if(!banner||!copy||!button) return;
-    copy.textContent="🎁 Invited with code "+code+" — Sign up after download to claim 50 bonus coins!";
+    copy.innerHTML="🎁 Invited with Refer Code: <strong style=\"background:#fff3d1;padding:3px 8px;border-radius:7px;letter-spacing:.8px;color:#244b35\">"+code+"</strong> — Copy &amp; paste on signup for 50 bonus coins!";
     banner.hidden=false;
     button.addEventListener("click",function(){
       if(navigator.clipboard&&navigator.clipboard.writeText){
