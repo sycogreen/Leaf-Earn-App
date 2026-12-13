@@ -15,6 +15,7 @@ function getDb() {
         privateKey = privateKey.slice(1, -1);
       }
       privateKey = privateKey.replace(/\\n/g, "\n");
+
       admin.initializeApp({
         credential: admin.credential.cert({
           projectId,
@@ -25,7 +26,7 @@ function getDb() {
     } else {
       let raw = (process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
       if (!raw) {
-        throw new Error("Missing FIREBASE_PROJECT_ID / CLIENT_EMAIL / PRIVATE_KEY");
+        throw new Error("Missing FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, or FIREBASE_PRIVATE_KEY");
       }
       if (
         (raw.startsWith("'") && raw.endsWith("'")) ||
@@ -117,4 +118,4 @@ module.exports = async (req, res) => {
     return res.status(200).send("ERR: " + (err && err.message ? err.message : "UNKNOWN"));
   }
 };
-          
+      
