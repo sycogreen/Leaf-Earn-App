@@ -1,26 +1,39 @@
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 
-if (!admin.apps.length) {
-  const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-  if (serviceAccount.private_key) {
-    serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
+function getDb() {
+  if (!admin.apps.length) {
+    let raw = (process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
+    if (!raw) {
+      throw new Error("FIREBASE_SERVICE_ACCOUNT env variable is missing");
+    }
+    if (
+      (raw.startsWith("'") && raw.endsWith("'")) ||
+      (raw.startsWith('"') && raw.endsWith('"'))
+    ) {
+      raw = raw.slice(1, -1);
+    }
+    const serviceAccount = JSON.parse(raw);
+    if (serviceAccount.private_key) {
+      serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
+    }
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+    });
   }
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-  });
+  return admin.firestore();
 }
-
-const db = admin.firestore();
 
 module.exports = async (req, res) => {
   try {
+    const db = getDb();
+
     const status = String(req.query.status || "");
     const transId = String(req.query.trans_id || "").trim();
     const userId = String(req.query.user_id || "").trim();
     const amountLocal = Math.round(Number(req.query.amount_local || 0));
     const hash = String(req.query.hash || "").trim();
-    const secret = process.env.CPX_APP_SECRET || "";
+    const secret = (process.env.CPX_APP_SECRET || "").trim();
 
     if (!transId || !userId) {
       return res.status(200).send("OK");
@@ -80,7 +93,7 @@ module.exports = async (req, res) => {
     return res.status(200).send("OK");
   } catch (err) {
     console.error("CPX Postback Error:", err);
-    return res.status(500).send("ERROR");
+    return res.status(200).send("ERR: " + (err && err.message ? err.message : "UNKNOWN"));
   }
 };
-    
+        
