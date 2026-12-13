@@ -975,7 +975,7 @@ function tasksV2() {
       <div class="field"><label id="task-req-label">Watch Notes / Instructions</label><input name="requirements" maxlength="500" placeholder="Optional verification notes"></div>
       <label style="font-size:12px"><input type="checkbox" name="active" checked> Active</label>
       <p class="notice" id="task-category-notice" style="margin:10px 0">YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="task-save-button" data-admin="task-save-direct">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div><div id="task-inline-feedback" role="status" aria-live="polite" style="display:none;margin-top:12px;padding:11px 14px;border-radius:12px;font-size:13px;font-weight:800"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="task-save-button" data-admin="task-save-direct" onclick="window.__leafSaveTask && window.__leafSaveTask()">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div><div id="task-inline-feedback" role="status" aria-live="polite" style="display:none;margin-top:12px;padding:11px 14px;border-radius:12px;font-size:13px;font-weight:800"></div>
     </form>
   </section>
   <div class="section-head task-catalogue-head"><h2>Task catalogue</h2><button type="button" class="btn btn-sm btn-line" data-admin="tasks-archived-toggle">${state.showArchivedTasks ? "Show Active Tasks" : `Show Archived (${num(archivedCount)})`}</button></div>
@@ -1558,12 +1558,14 @@ function showTaskFeedback(text, ok = false) {
   }
 }
 
-async function handleSaveTaskForm(fb) {
+async function handleSaveTaskForm(fbArg) {
   const f = document.getElementById("task-form");
   if (!f) { showTaskFeedback("Task not created: form not found."); return; }
   const btn = document.getElementById("task-save-button");
   if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+  showTaskFeedback("Saving task to Firestore…", true);
   try {
+    const fb = fbArg || await getFb();
     const d = new FormData(f), id = String(d.get("id") || "").trim();
     const thumb = String(d.get("thumbnail_url") || "").trim();
     if (thumb.length > 900000) {
@@ -1752,5 +1754,6 @@ async function init() {
   }
 }
 
+window.__leafSaveTask = () => handleSaveTaskForm(null);
 init();
 })();
