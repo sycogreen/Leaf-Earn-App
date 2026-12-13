@@ -678,15 +678,90 @@ async function uploadCpxLogo(file) {
   }
 }
 
+function updateTaskCategoryUI(catValue) {
+  const f = document.getElementById("task-form");
+  if (!f) return;
+  const cat = String(catValue || f.elements.category?.value || "YouTube / Video Watch");
+  const isVideo = /video/i.test(cat);
+  const ratioNote = document.getElementById("task-ratio-note");
+  const durWrap = document.getElementById("task-duration-wrap");
+  const urlLabel = document.getElementById("task-url-label");
+  const urlInput = f.elements.external_url;
+  const partnerLabel = document.getElementById("task-partner-label");
+  const partnerInput = f.elements.partner_name;
+  const reqLabel = document.getElementById("task-req-label");
+  const noticeBox = document.getElementById("task-category-notice");
+
+  if (ratioNote) {
+    ratioNote.textContent = isVideo
+      ? "Recommended Image Ratio: 3:2 (Landscape Video Thumbnail · e.g. 600×400)"
+      : "Recommended Image Ratio: 2:2 / 1:1 (Square App/Offer Icon · e.g. 400×400)";
+  }
+  if (durWrap) durWrap.style.display = isVideo ? "" : "none";
+  if (urlLabel) {
+    urlLabel.textContent = isVideo
+      ? "Video URL (YouTube / Video Link)"
+      : cat === "App Offers"
+        ? "Partner App / Play Store Link"
+        : cat === "Survey Wall"
+          ? "Partner Survey Wall URL"
+          : "Partner Website / Signup URL";
+  }
+  if (urlInput) {
+    urlInput.placeholder = isVideo
+      ? "https://youtu.be/..."
+      : cat === "App Offers"
+        ? "https://play.google.com/store/apps/details?id=..."
+        : "https://...";
+  }
+  if (partnerLabel) {
+    partnerLabel.textContent = isVideo
+      ? "Channel / Creator Name"
+      : cat === "App Offers"
+        ? "App / Developer Name"
+        : cat === "Survey Wall"
+          ? "Survey Provider Name"
+          : "Website / Partner Name";
+  }
+  if (partnerInput) {
+    partnerInput.placeholder = isVideo ? "e.g. Leaf Earn Official" : "e.g. Partner Brand";
+  }
+  if (reqLabel) {
+    reqLabel.textContent = isVideo
+      ? "Watch Notes / Instructions"
+      : cat === "App Offers"
+        ? "App Offer Steps (Install, Register, Open, etc.)"
+        : "Verification / Completion Steps";
+  }
+  if (noticeBox) {
+    noticeBox.textContent = isVideo
+      ? "YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view."
+      : cat === "App Offers"
+        ? "App Offers use a 2:2 square icon. Enter the partner app download/offer link and clear steps to earn coins."
+        : cat === "Survey Wall"
+          ? "Survey Wall tasks use a 2:2 square icon. Enter the survey partner URL and eligibility details."
+          : "Website / Signup offers use a 2:2 square icon. Enter the partner signup link and verification notes.";
+  }
+  const prevImg = document.querySelector("#task-image-preview img");
+  if (prevImg) {
+    prevImg.style.width = isVideo ? "150px" : "100px";
+    prevImg.style.height = "100px";
+    prevImg.style.aspectRatio = isVideo ? "3/2" : "1/1";
+  }
+}
+
 async function uploadTaskImage(file) {
   if (!file) return;
   try {
-    const dataUrl = await compressImageToDataUrl(file, 640);
+    const dataUrl = await compressImageToDataUrl(file, 420);
     const f = document.getElementById("task-form");
+    const isVideo = /video/i.test(String(f?.elements?.category?.value || ""));
     if (f) f.elements.thumbnail_url.value = dataUrl;
     const preview = document.getElementById("task-image-preview");
-    if (preview) preview.innerHTML = `<img src="${dataUrl}" alt="Task preview" style="width:120px;height:90px;object-fit:cover;border-radius:12px;border:1px solid var(--border)"><small style="display:block;color:var(--muted)">Image ready · Save task to apply.</small>`;
-    message("Task image prepared.", true);
+    if (preview) {
+      preview.innerHTML = `<img src="${dataUrl}" alt="Task preview" style="width:${isVideo ? "150px" : "100px"};height:100px;aspect-ratio:${isVideo ? "3/2" : "1/1"};object-fit:cover;border-radius:12px;border:1px solid var(--border)"><small style="display:block;color:var(--muted)">Compressed (${isVideo ? "3:2" : "2:2"}) · Ready to save.</small>`;
+    }
+    message("Task image compressed & ready!", true);
   } catch (err) {
     message(err.message || "Task image failed.");
   }
@@ -805,7 +880,8 @@ function migrationPanel() {
 
 function overview() {
   const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
-  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 100 weekly eligible coins)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm ${c.contest_ended ? "" : "btn-line"}" data-admin="distribute-top10" ${c.contest_ended ? "" : "disabled title='Unlocks automatically after Saturday 11:59 PM IST'"}>${c.contest_ended ? "Distribute Top 10 Prizes" : "Contest Active · Unlocks Sat 11:59 PM IST"}</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
+  const qualifiedWinners = (c.standings || []).filter(x => Number(x.prize || 0) > 0);
+  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 100 weekly eligible coins)</p></div>${qualifiedWinners.length ? `<button type="button" class="btn btn-sm" data-admin="distribute-top10">Distribute Weekly Rewards (${qualifiedWinners.length})</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
   return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${contest}${dataIntegrity()}`;
 }
 
@@ -814,32 +890,34 @@ function tasksV2() {
   const allTasks = state.data.tasks || [], archivedCount = allTasks.filter(x => !!x.deleted_at).length;
   const t = allTasks.filter(x => state.showArchivedTasks ? !!x.deleted_at : !x.deleted_at).map(x => {
     const archived = !!x.deleted_at;
-    return `<tr><td>${x.thumbnail_url ? `<img src="${esc(x.thumbnail_url)}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:7px;vertical-align:middle;margin-right:7px">` : ""}<b>${esc(x.title)}</b><small style="display:block;color:var(--muted)">${esc(x.category)}</small></td><td>${num(x.reward_coins)}</td><td>${num(x.video_duration_seconds || 30)} sec</td><td><span class="tag ${x.active !== false && !archived ? "" : "neutral"}">${archived ? "Archived" : x.active !== false ? "Active" : "Inactive"}</span></td><td><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-line" data-admin="task-edit" data-id="${esc(x.id)}">Edit</button>${!archived ? `<button class="btn btn-sm btn-line" data-admin="task-toggle" data-id="${esc(x.id)}">${x.active !== false ? "Deactivate" : "Activate"}</button><button class="btn btn-sm btn-danger" data-admin="task-delete" data-id="${esc(x.id)}">Delete</button>` : ""}</div></td></tr>`;
+    const isVid = /video/i.test(String(x.category || ""));
+    return `<tr><td>${x.thumbnail_url ? `<img src="${esc(x.thumbnail_url)}" alt="" style="width:${isVid ? "54px" : "40px"};height:${isVid ? "36px" : "40px"};object-fit:cover;border-radius:7px;vertical-align:middle;margin-right:7px">` : ""}<b>${esc(x.title)}</b><small style="display:block;color:var(--muted)">${esc(x.category)}${x.partner_name ? " · " + esc(x.partner_name) : ""}</small></td><td>${num(x.reward_coins)}</td><td>${isVid ? num(x.video_duration_seconds || 30) + " sec" : "2:2 Offer"}</td><td><span class="tag ${x.active !== false && !archived ? "" : "neutral"}">${archived ? "Archived" : x.active !== false ? "Active" : "Inactive"}</span></td><td><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-line" data-admin="task-edit" data-id="${esc(x.id)}">Edit</button>${!archived ? `<button class="btn btn-sm btn-line" data-admin="task-toggle" data-id="${esc(x.id)}">${x.active !== false ? "Deactivate" : "Activate"}</button><button class="btn btn-sm btn-danger" data-admin="task-delete" data-id="${esc(x.id)}">Delete</button>` : ""}</div></td></tr>`;
   }).join("");
 
   const s = (state.data.submissions || []).map(x => `<tr><td>${esc(x.username || String(x.user_id || "").slice(0, 10))}</td><td>${esc(x.title)}</td><td>${num(x.reward_coins)}</td><td>${esc(x.proof_text || "—")}</td><td>${date(x.submitted_at)}</td><td>${x.status === "pending" ? `<button class="btn btn-sm" data-admin="task-review" data-id="${esc(x.id)}" data-uid="${esc(x.user_id || x.uid || "")}" data-status="approved">Approve</button> <button class="btn btn-sm btn-danger" data-admin="task-review" data-id="${esc(x.id)}" data-uid="${esc(x.user_id || x.uid || "")}" data-status="rejected">Reject</button>` : esc(x.status)}</td></tr>`).join("");
 
-  return `<div class="screen-title"><h1>Task &amp; offer management</h1><p>Create and maintain the active task catalogue. Task edits never rewrite historical submissions.</p></div>
+  return `<div class="screen-title"><h1>Task &amp; offer management</h1><p>Create and maintain the active task catalogue. Video tasks use 3:2 thumbnails; App/Website/Survey offers use 2:2 square icons.</p></div>
   <section class="panel" style="margin-bottom:14px"><h3 id="task-form-heading">Create a task</h3>
-    <form id="task-form"><input type="hidden" name="id" value="">
+    <form id="task-form" novalidate><input type="hidden" name="id" value="">
       <div class="stats-grid">
-        <div class="field"><label>Title</label><input name="title" required maxlength="100"></div>
-        <div class="field"><label>Category</label><select name="category">${categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></div>
+        <div class="field"><label>Category</label><select name="category" id="task-category-select">${categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></div>
+        <div class="field"><label>Title</label><input name="title" required maxlength="100" placeholder="Enter task or offer title"></div>
         <div class="field"><label>Reward coins</label><input name="reward_coins" type="number" min="0" max="100000" value="25"></div>
-        <div class="field"><label>Required watch duration (seconds)</label><input name="video_duration_seconds" type="number" min="0" max="86400" value="0"></div>
+        <div class="field" id="task-duration-wrap"><label>Required watch duration (seconds)</label><input name="video_duration_seconds" type="number" min="0" max="86400" value="30"></div>
       </div>
-      <div class="field"><label>Upload task image</label><input name="task_image_file" id="task-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><small>JPG, PNG, WebP or GIF · max 4 MB.</small><div id="task-image-preview" style="margin-top:9px"></div></div>
+      <div class="field"><label id="task-partner-label">Channel / Creator Name</label><input name="partner_name" maxlength="100" placeholder="e.g. Leaf Earn Official"></div>
+      <div class="field"><label>Upload task image</label><input name="task_image_file" id="task-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><small id="task-ratio-note" style="font-weight:700;color:#15803d">Recommended Image Ratio: 3:2 (Landscape Video Thumbnail · e.g. 600×400)</small><div id="task-image-preview" style="margin-top:9px"></div></div>
       <div class="field"><label>Thumbnail URL (optional fallback)</label><input name="thumbnail_url" type="text" placeholder="https://..."></div>
-      <div class="field"><label>Partner / Video URL</label><input name="external_url" type="text" placeholder="https://..."></div>
-      <div class="field"><label>Description / Instructions</label><textarea name="description" rows="2" required maxlength="500"></textarea></div>
-      <div class="field"><label>Requirements / verification notes</label><input name="requirements" maxlength="500"></div>
+      <div class="field"><label id="task-url-label">Video URL (YouTube / Video Link)</label><input name="external_url" type="text" placeholder="https://youtu.be/..."></div>
+      <div class="field"><label>Description / Instructions</label><textarea name="description" rows="2" required maxlength="500" placeholder="Clear instructions for the user"></textarea></div>
+      <div class="field"><label id="task-req-label">Watch Notes / Instructions</label><input name="requirements" maxlength="500" placeholder="Optional verification notes"></div>
       <label style="font-size:12px"><input type="checkbox" name="active" checked> Active</label>
-      <p class="notice" style="margin:10px 0">YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="task-save-button">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div>
+      <p class="notice" id="task-category-notice" style="margin:10px 0">YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="submit" class="btn" id="task-save-button">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div>
     </form>
   </section>
   <div class="section-head task-catalogue-head"><h2>Task catalogue</h2><button type="button" class="btn btn-sm btn-line" data-admin="tasks-archived-toggle">${state.showArchivedTasks ? "Show Active Tasks" : `Show Archived (${num(archivedCount)})`}</button></div>
-  ${table(["Task", "Reward", "Duration", "Status", "Actions"], t || '<tr><td colspan="5">No tasks found.</td></tr>')}
+  ${table(["Task", "Reward", "Type / Duration", "Status", "Actions"], t || '<tr><td colspan="5">No tasks found.</td></tr>')}
   <div class="section-head"><h2>Submission review queue</h2></div>
   ${table(["User", "Task", "Reward", "Proof note", "Submitted", "Review"], s || '<tr><td colspan="6">No submissions waiting.</td></tr>')}`;
 }
@@ -937,9 +1015,24 @@ function rewards() {
 }
 
 function referralTracking() {
-  const all = state.data.referrals || [];
+  const rawAll = state.data.referrals || [];
   const userMap = new Map((state.data.users || []).map(u => [u.user_id, u]));
   const isCredited = r => r.status === "rewarded" || r.rewarded === true || !!r.rewarded_at;
+  const getPriority = r => {
+    if (isCredited(r)) return 5;
+    const d = Math.min(3, Math.max(0, Number(r.checkin_days || 0)));
+    if (d >= 3) return 1;
+    if (d === 2) return 2;
+    if (d === 1) return 3;
+    return 4;
+  };
+  const all = [...rawAll].sort((a, b) => {
+    const pa = getPriority(a), pb = getPriority(b);
+    if (pa !== pb) return pa - pb;
+    const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+    return tb - ta;
+  });
   const ready = all.filter(r => Number(r.checkin_days || 0) >= 3 && !isCredited(r)).length;
   const flagged = all.filter(r => isCredited(r)).length;
   const cards = all.map(r => {
@@ -1023,8 +1116,26 @@ function unityAdsSettings() {
   </section>`;
 }
 
+function appUpdateSettingsPanel() {
+  const s = state.data.settingsMap || {};
+  const upd = s.app_update || {};
+  const defaultApk = s.apk_download_url || "https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk";
+  return `<section class="panel" style="margin:14px 0;border:1px solid #bbf7d0"><div class="screen-title"><h2>App Version &amp; In-App Update Control</h2><p>Push new APK releases to all users. When Latest Version Code is higher than the installed app (v1), users see an instant Update Now popup.</p></div>
+    <form id="app-update-form">
+      <div class="stats-grid">
+        <div class="field"><label>Latest Version Code (integer)</label><input name="latest_version_code" type="number" min="1" value="${num(upd.latest_version_code || 1)}" required><small>Current base APK is 1. Set to 2, 3, etc. to trigger update prompt.</small></div>
+        <div class="field"><label>Latest Version Name</label><input name="latest_version_name" type="text" value="${esc(upd.latest_version_name || "1.0.0")}" placeholder="1.0.1" required></div>
+      </div>
+      <div class="field"><label>Latest APK Download URL</label><input name="download_url" type="url" value="${esc(upd.download_url || defaultApk)}" required><small>Used by both the in-app Update popup and download.html page.</small></div>
+      <div class="field"><label>What's New / Release Notes</label><textarea name="release_notes" rows="2" maxlength="300">${esc(upd.release_notes || "Bug fixes, faster rewards, and improved stability.")}</textarea></div>
+      <label style="display:flex;align-items:center;gap:10px;margin:10px 0;font-weight:700"><input type="checkbox" name="force_update" ${upd.force_update ? "checked" : ""}> Force Update (users must update to continue)</label>
+      <button type="submit" class="btn" style="margin-top:6px">Save &amp; Publish App Update</button>
+    </form>
+  </section>`;
+}
+
 function featureSettings() {
-  return `<div class="screen-title"><h1>Settings</h1><p>Control launch features globally in Cloud Firestore.</p></div>${cpxSurveyPanel()}${unityAdsSettings()}
+  return `<div class="screen-title"><h1>Settings</h1><p>Control launch features globally in Cloud Firestore.</p></div>${appUpdateSettingsPanel()}${cpxSurveyPanel()}${unityAdsSettings()}
   <section class="panel"><h2>Wallet &amp; payouts</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>UPI Payouts</b><small style="display:block;color:var(--muted)">When off, the UPI tab and payout packages are hidden.</small></span><input type="checkbox" data-admin-config="upi_payouts_enabled" ${state.data.upi_payouts_enabled === true ? "checked" : ""}></label></section>
   <section class="panel"><h2>Home screen</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>App Tasks</b><small style="display:block;color:var(--muted)">When off, Top Tasks cards are hidden from Home.</small></span><input type="checkbox" data-admin-config="app_tasks_enabled" ${state.data.app_tasks_enabled === true ? "checked" : ""}></label></section>`;
 }
@@ -1117,6 +1228,7 @@ root.addEventListener("change", async e => {
   if (e.target?.id === "admin-json-file") { const f = e.target.files?.[0]; e.target.value = ""; await importAdminSnapshotJson(f); return; }
   if (e.target?.id === "cpx-logo-file") { await uploadCpxLogo(e.target.files?.[0]); return; }
   if (e.target?.id === "task-image-file") { await uploadTaskImage(e.target.files?.[0]); return; }
+  if (e.target?.id === "task-category-select") { updateTaskCategoryUI(e.target.value); return; }
   if (e.target.matches("[data-admin-config]")) {
     const fb = await getFb();
     const key = e.target.dataset.adminConfig;
@@ -1152,11 +1264,13 @@ root.addEventListener("click", async e => {
   try {
     if (a === "export-full-backup") { exportFullBackupJson(); }
     else if (a === "distribute-top10") {
-      const winners = state.data.contest?.standings || [];
-      if (!winners.length) { message("No qualified Top 10 players yet."); return; }
-      if (!confirm(`Credit weekly prizes to ${winners.length} Top 10 winners now?`)) return;
+      const winners = (state.data.contest?.standings || []).filter(w => Number(w.prize || 0) > 0 && w.user_id);
+      if (!winners.length) { message("No qualified players (100+ weekly coins) to reward yet."); return; }
+      const weekKey = state.data.contest?.week_start || new Date().toISOString().slice(0, 10);
+      if (!confirm(`Credit weekly prizes to ${winners.length} qualified winner(s) for week ${weekKey} now?`)) return;
+      b.disabled = true;
+      b.textContent = "Distributing…";
       for (const w of winners) {
-        if (!w.prize || !w.user_id) continue;
         await fb.updateDoc(fb.doc(fb.db, "users", w.user_id), {
           coins: fb.increment(w.prize),
           lifetime_earned: fb.increment(w.prize),
@@ -1165,14 +1279,17 @@ root.addEventListener("click", async e => {
         });
         await fb.addDoc(fb.collection(fb.db, "users", w.user_id, "transactions"), {
           title: `Weekly Contest Prize (Rank #${w.rank})`,
+          activity_type: "contest_prize",
           amount: w.prize,
           status: "completed",
+          reference: `contest_${weekKey}_rank_${w.rank}`,
           created_at: new Date().toISOString()
         });
-        await notifyUser(fb, w.user_id, `🏆 Weekly Contest Prize Won! (+${w.prize} Coins)`, `You finished #${w.rank} and earned ${w.prize} Gold Leaf Coins.`, "leaderboard");
+        await notifyUser(fb, w.user_id, `🏆 Weekly Contest Prize Won! (+${w.prize} Coins)`, `You finished #${w.rank} in the weekly leaderboard and earned ${w.prize} Gold Leaf Coins!`, "leaderboard");
       }
-      await logAudit(fb, "distribute_top10_prizes", "contest", new Date().toISOString().slice(0, 10), { count: winners.length });
-      message(`Distributed Top 10 prizes to ${winners.length} winners!`, true);
+      await fb.setDoc(fb.doc(fb.db, "settings", "last_weekly_payout"), { value: { week_start: weekKey, paid_at: new Date().toISOString(), winners_count: winners.length } }, { merge: true });
+      await logAudit(fb, "distribute_top10_prizes", "contest", weekKey, { count: winners.length });
+      message(`Distributed weekly rewards to ${winners.length} winner(s)!`, true);
       await load();
     }
     else if (a === "delete-user") {
@@ -1280,10 +1397,12 @@ root.addEventListener("click", async e => {
       const f = document.getElementById("task-form");
       if (t && f) {
         f.elements.id.value = t.id; f.elements.title.value = t.title || ""; f.elements.category.value = t.category || "App Offers";
+        if (f.elements.partner_name) f.elements.partner_name.value = t.partner_name || "";
         f.elements.reward_coins.value = t.reward_coins || 25; f.elements.video_duration_seconds.value = t.video_duration_seconds || 30;
         f.elements.thumbnail_url.value = t.thumbnail_url || "";
         f.elements.external_url.value = t.external_url || ""; f.elements.description.value = t.description || "";
         f.elements.requirements.value = t.requirements || ""; f.elements.active.checked = t.active !== false;
+        updateTaskCategoryUI(t.category || "App Offers");
         document.getElementById("task-form-heading").textContent = "Edit Task";
         document.getElementById("task-save-button").textContent = "Update Task";
       }
@@ -1412,12 +1531,16 @@ root.addEventListener("submit", async e => {
       try {
         const d = new FormData(f), id = String(d.get("id") || "").trim();
         const thumb = String(d.get("thumbnail_url") || "").trim();
-        if (thumb.length > 800000) { message("Task image is too large. Choose a smaller image."); return; }
+        if (thumb.length > 850000) { message("Task image is too large. Please upload a smaller image."); return; }
+        const cat = String(d.get("category") || "YouTube / Video Watch").trim();
+        const isVid = /video/i.test(cat);
         const payload = {
           title: String(d.get("title") || "").trim(),
-          category: String(d.get("category") || "App Offers").trim(),
+          category: cat,
+          partner_name: String(d.get("partner_name") || "").trim(),
+          image_ratio: isVid ? "3:2" : "2:2",
           reward_coins: Number(d.get("reward_coins") || 0),
-          video_duration_seconds: Number(d.get("video_duration_seconds") || 0),
+          video_duration_seconds: isVid ? Number(d.get("video_duration_seconds") || 0) : 0,
           thumbnail_url: thumb,
           external_url: String(d.get("external_url") || "").trim(),
           description: String(d.get("description") || "").trim(),
@@ -1425,12 +1548,18 @@ root.addEventListener("submit", async e => {
           active: d.has("active")
         };
         if (!payload.title) { message("Enter a task title."); return; }
-        if (id) await fb.updateDoc(fb.doc(fb.db, "tasks", id), payload);
-        else await fb.addDoc(fb.collection(fb.db, "tasks"), { ...payload, created_at: new Date().toISOString() });
+        if (!payload.description) { message("Enter task description / instructions."); return; }
+        if (id) {
+          await fb.updateDoc(fb.doc(fb.db, "tasks", id), payload);
+          message("Task updated!", true);
+        } else {
+          await fb.addDoc(fb.collection(fb.db, "tasks"), { ...payload, created_at: new Date().toISOString() });
+          message("Task created & saved!", true);
+        }
         f.reset();
+        if (f.elements.id) f.elements.id.value = "";
         const prevBox = document.getElementById("task-image-preview");
         if (prevBox) prevBox.innerHTML = "";
-        message("Task created & saved!", true);
         await load();
       } finally {
         if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "Create task"; }
@@ -1458,6 +1587,22 @@ root.addEventListener("submit", async e => {
       await fb.setDoc(fb.doc(fb.db, "settings", "unity_placement_id"), { value: String(d.get("placement_id") || "") });
       await fb.setDoc(fb.doc(fb.db, "settings", "organization_core_id"), { value: String(d.get("organization_core_id") || "") });
       message("Unity Ads settings saved!", true); await load();
+    }
+    else if (f.id === "app-update-form") {
+      const d = new FormData(f);
+      const dlUrl = String(d.get("download_url") || "").trim();
+      const updPayload = {
+        latest_version_code: Math.max(1, Number(d.get("latest_version_code") || 1)),
+        latest_version_name: String(d.get("latest_version_name") || "1.0.0").trim(),
+        download_url: dlUrl,
+        release_notes: String(d.get("release_notes") || "").trim(),
+        force_update: d.has("force_update"),
+        updated_at: new Date().toISOString()
+      };
+      await fb.setDoc(fb.doc(fb.db, "settings", "app_update"), { value: updPayload }, { merge: true });
+      if (dlUrl) await fb.setDoc(fb.doc(fb.db, "settings", "apk_download_url"), { value: dlUrl }, { merge: true });
+      await logAudit(fb, "publish_app_update", "settings", "app_update", updPayload);
+      message("App update settings saved & live!", true); await load();
     }
   } catch (err) {
     message(err.message || "Submit failed.");

@@ -225,10 +225,11 @@ function startRealtimeUserListener(uid,fb){
     const u=snap.data();
     const prevCoins=Number(state.data.wallet?.balance||0);
     const nextCoins=Number(u.coins||0);
+    state.data.rawUser={...(state.data.rawUser||{}),...u};
+    if(state.spinInProgress||state.scratchInProgress)return;
     state.data.wallet.balance=nextCoins;
     state.data.wallet.lifetime_earned=Number(u.lifetime_earned||state.data.wallet.lifetime_earned||0);
     state.data.current_streak=Number(u.streak||state.data.current_streak||0);
-    state.data.rawUser={...(state.data.rawUser||{}),...u};
     if(nextCoins!==prevCoins && !shouldPauseBackgroundRefresh())render();
   },()=>{});
 }
@@ -399,6 +400,7 @@ async function loadFromFirestore(uid){
       cpx_research_logo_url:settingsMap.cpx_research_logo_url||"",
       telegram_channel_url:settingsMap.telegram_channel_url||"https://t.me/LeafEarnOfficial",
       apk_download_url:settingsMap.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk",
+      app_update:settingsMap.app_update||{latest_version_code:1,latest_version_name:"1.0.0",download_url:settingsMap.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk",release_notes:"Bug fixes and performance improvements.",force_update:false},
       mystery_box:{required_seeds:11},
       unity_ads:{game_id:settingsMap.unity_game_id||"800437007",placement_id:settingsMap.unity_placement_id||"BP_Rewarded_Android",organization_core_id:"13470001439646"},
       app_config:{support_email:"sycogreen1@gmail.com"}
@@ -409,7 +411,7 @@ async function loadFromFirestore(uid){
   };
 }
 
-function shouldPauseBackgroundRefresh(){if(state.modal)return true;const active=document.activeElement;if(active&&active.matches&&active.matches("input,textarea"))return true;return Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),textarea")).some(el=>String(el.value||"").trim().length>0)}
+function shouldPauseBackgroundRefresh(){if(state.modal||state.spinInProgress||state.scratchInProgress)return true;const active=document.activeElement;if(active&&active.matches&&active.matches("input,textarea"))return true;return Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]),textarea")).some(el=>String(el.value||"").trim().length>0)}
 let refreshPromise=null;
 async function refresh(){
   if(shouldPauseBackgroundRefresh()||!state.session?.uid)return;
@@ -761,7 +763,11 @@ function renderHomeDiscovery(d){
   const taskCards=tasks.map(t=>{
     const category=String(t.category||"");
     const video=/video/i.test(category);
-    return '<button type="button" class="home-discovery-card" data-action="task-open" data-id="'+esc(t.id)+'"><span class="home-discovery-media '+(video?'is-video':'')+'"><span class="home-discovery-icon">'+(video?'▶':category==="App Offers"?'▣':'↗')+'</span></span><strong>'+esc(t.title)+'</strong><span class="home-discovery-meta"><small>'+esc(category)+'</small><b>'+(Number(t.reward_coins)>0?'+'+num(t.reward_coins)+' 🪙':'Info')+'</b></span></button>';
+    const ratioStyle=video?'aspect-ratio:3/2;':'aspect-ratio:1/1;';
+    const mediaHtml=t.thumbnail_url
+      ?'<img src="'+esc(t.thumbnail_url)+'" alt="" style="width:100%;height:100%;object-fit:cover;display:block">'
+      :'<span class="home-discovery-icon">'+(video?'▶':category==="App Offers"?'▣':'↗')+'</span>';
+    return '<button type="button" class="home-discovery-card" data-action="task-open" data-id="'+esc(t.id)+'"><span class="home-discovery-media '+(video?'is-video':'')+'" style="width:100%;'+ratioStyle+'height:auto;overflow:hidden;border-radius:14px;display:flex;align-items:center;justify-content:center">'+mediaHtml+'</span><strong>'+esc(t.title)+'</strong><span class="home-discovery-meta"><small>'+esc(category)+'</small><b>'+(Number(t.reward_coins)>0?'+'+num(t.reward_coins)+' 🪙':'Info')+'</b></span></button>';
   }).join("");
   const surveyCards=[],cpxLogo=String(d.settings?.cpx_research_logo_url||"").trim();
   if(d.settings?.cpx_surveys_enabled!==false){
@@ -1066,7 +1072,11 @@ function renderQuiz(){
 function renderTasks(category=""){
   const tasks=(state.data.tasks||[]).filter(t=>!category||t.category===category);
   const cats=["All","YouTube / Video Watch","Other Video Platform","App Offers","Website / Signup","Survey Wall"];
-  return `${screenTitle(category||"Task marketplace","Explore available partner tasks.")}<div class="tabs">${cats.map(c=>`<button data-action="task-filter" data-category="${c==="All"?"":c}" class="${(category||"")===(c==="All"?"":c)?"active":""}">${c}</button>`).join("")}</div><div class="panel">${tasks.length?tasks.map(t=>`<div class="activity-row" style="align-items:flex-start"><div style="flex:1"><strong>${esc(t.title)}</strong><p style="margin:5px 0;color:var(--muted);font-size:11px">${esc(t.description||"")}</p><small>✦ ${num(t.reward_coins)} coins</small></div><button class="btn btn-sm" data-action="task-open" data-id="${esc(t.id)}">Open</button></div>`).join(""):'<div class="empty">No tasks available in this category right now.</div>'}</div>`;
+  return `${screenTitle(category||"Task marketplace","Explore available partner tasks.")}<div class="tabs">${cats.map(c=>`<button data-action="task-filter" data-category="${c==="All"?"":c}" class="${(category||"")===(c==="All"?"":c)?"active":""}">${c}</button>`).join("")}</div><div class="panel">${tasks.length?tasks.map(t=>{
+    const video=/video/i.test(String(t.category||""));
+    const thumb=t.thumbnail_url?`<img src="${esc(t.thumbnail_url)}" alt="" style="width:${video?"90px":"64px"};height:${video?"60px":"64px"};aspect-ratio:${video?"3/2":"1/1"};object-fit:cover;border-radius:10px;flex-shrink:0;border:1px solid var(--border)">`:"";
+    return `<div class="activity-row" style="align-items:center;gap:12px">${thumb}<div style="flex:1;min-width:0"><strong>${esc(t.title)}</strong><p style="margin:4px 0;color:var(--muted);font-size:11px">${esc(t.description||"")}</p><small>${t.partner_name?esc(t.partner_name)+" · ":""}✦ ${num(t.reward_coins)} coins</small></div><button class="btn btn-sm" data-action="task-open" data-id="${esc(t.id)}">Open</button></div>`;
+  }).join(""):'<div class="empty">No tasks available in this category right now.</div>'}</div>`;
 }
 
 /* Exact Hatchable Notifications Screen (Mark All Read + All / Rewards / Contests Filters + Icon Badges) */
@@ -1148,7 +1158,12 @@ function modalHtml(){
     const isUpi=m.payment_method==="upi";
     return `<div class="modal-backdrop" data-action="dismiss-modal"><div class="modal"><div class="modal-head"><h3>${isUpi?"Confirm UPI payout":"Confirm gift-card request"}</h3><button class="close-btn" data-action="close-modal">×</button></div><p>Request ₹<b>${num(m.value_inr)}</b> for <b>${num(m.coins_required)} coins</b>?</p>${isUpi?'<div class="field" style="margin-top:15px"><label>Your UPI ID</label><input id="upi-id" type="text" placeholder="name@bank" required></div>':""}<button class="btn redeem-confirm" data-action="confirm-redeem" data-id="${esc(m.id)}" style="width:100%;margin-top:12px">Confirm request</button></div></div>`;
   }
-  if(state.modal==="task")return `<div class="modal-backdrop" data-action="dismiss-modal"><div class="modal"><div class="modal-head"><h3>${esc(m.title)}</h3><button class="close-btn" data-action="close-modal">×</button></div><p>${esc(m.description||"")}</p><p style="margin:10px 0">Reward: <b>${num(m.reward_coins)} coins</b></p>${m.external_url?'<a class="btn" href="'+esc(m.external_url)+'" target="_blank" style="display:block;text-align:center;margin-top:12px">Open Partner Activity ↗</a>':""}</div></div>`;
+  if(state.modal==="task"){
+    const isVid=/video/i.test(String(m.category||""));
+    const bannerImg=m.thumbnail_url?`<div style="margin:10px 0;border-radius:14px;overflow:hidden;border:1px solid var(--border);${isVid?"aspect-ratio:3/2;width:100%":"aspect-ratio:1/1;width:180px;margin-inline:auto"}"><img src="${esc(m.thumbnail_url)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></div>`:"";
+    const ctaText=isVid?"Watch Video ↗":m.category==="App Offers"?"Install / Open App ↗":m.category==="Survey Wall"?"Start Survey ↗":"Open Partner Website ↗";
+    return `<div class="modal-backdrop" data-action="dismiss-modal"><div class="modal"><div class="modal-head"><h3>${esc(m.title)}</h3><button class="close-btn" data-action="close-modal">×</button></div>${bannerImg}<p>${esc(m.description||"")}</p>${m.partner_name?`<p style="margin:6px 0;font-size:12px;color:var(--muted)"><b>${isVid?"Channel / Creator":"Partner"}:</b> ${esc(m.partner_name)}</p>`:""}${m.requirements?`<p style="margin:6px 0;font-size:12px;color:var(--muted)"><b>Steps:</b> ${esc(m.requirements)}</p>`:""}<p style="margin:10px 0">Reward: <b>${num(m.reward_coins)} coins</b>${isVid&&Number(m.video_duration_seconds)>0?` · Watch ${num(m.video_duration_seconds)}s`:""}</p>${m.external_url?'<a class="btn" href="'+esc(m.external_url)+'" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;margin-top:12px">'+ctaText+'</a>':""}</div></div>`;
+  }
   if(state.modal==="edit-profile"){
     const g=state.profile||{},p=g.profile||{},c=g.cosmetics||{},unlockedFrames=c.unlocked_frames||["bronze_basic"],unlockedThemes=c.unlocked_themes||["classic_white_lime"],unlockedAvatars=c.unlocked_avatars||["leaf_striker"];
     const avatarIds=Object.keys(STARTER_AVATAR_META),frames=["bronze_basic","silver_metallic","gold_radiant","diamond_frame","emerald_crown"],themes=["classic_white_lime","mint_dew","sunset_gold","diamond_mint_cyan","emerald_night","ocean_sapphire","rose_quartz","violet_dusk","crimson_flare","graphite_aurora"];
@@ -1175,6 +1190,11 @@ function modalHtml(){
      '<div class="notice">Locked frames, themes and avatars can be previewed here, but will only save once their tier unlocks.</div><button class="btn" type="submit" style="width:100%;margin-top:14px">Apply Changes</button></form></div></div>';
   }
   if(state.modal==="delete")return '<div class="modal-backdrop" data-action="dismiss-modal"><div class="modal"><div class="modal-head"><h3>Request account deletion</h3><button class="close-btn" data-action="close-modal">×</button></div><form id="deletion-request-form"><div class="field"><label>Reason</label><select name="reason"><option>Not earning enough rewards</option><option>Privacy concerns</option><option>Created a duplicate account</option><option>Other</option></select></div><div class="field"><label>Additional details</label><textarea name="explanation" rows="3"></textarea></div><button class="btn btn-danger" type="submit" style="width:100%;margin-top:10px">Submit Deletion Request</button></form></div></div>';
+  if(state.modal==="app-update"){
+    const force=!!m.force_update;
+    const dlUrl=String(m.download_url||d.settings?.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk");
+    return `<div class="modal-backdrop" ${force?"":'data-action="dismiss-modal"'}><div class="modal"><div class="modal-head"><div><div class="eyebrow">NEW RELEASE AVAILABLE</div><h3>Update Leaf Earn (v${esc(m.latest_version_name||"New")})</h3></div>${force?"":'<button class="close-btn" data-action="close-modal">×</button>'}</div><p style="margin:10px 0;color:var(--muted);font-size:13px;line-height:1.6">${esc(m.release_notes||"A newer version of Leaf Earn is available with bug fixes and new rewards.")}</p><a class="btn" href="${esc(dlUrl)}" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;margin-top:14px">⬇ Download Latest APK</a>${force?"":'<button type="button" class="btn btn-line" data-action="close-modal" style="width:100%;margin-top:8px">Remind Me Later</button>'}</div></div>`;
+  }
   return "";
 }
 
@@ -1237,8 +1257,10 @@ async function runRewardAction(action,extra={}){
   try{
     if(action==="claim_daily"){
       const r=await postAction("claim_daily");
-      state.data.wallet.balance=Number(state.data.wallet.balance||0)+Number(r.reward||0);
-      state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+Number(r.reward||0);
+      if(state.data?.rawUser&&typeof state.data.rawUser.coins==="number"){
+        state.data.wallet.balance=Number(state.data.rawUser.coins);
+        state.data.wallet.lifetime_earned=Number(state.data.rawUser.lifetime_earned||state.data.wallet.lifetime_earned||0);
+      }
       startUnifiedCooldown(r.reward,"daily-checkin","Coins");
       refresh().catch(()=>{});
     }
@@ -1246,9 +1268,6 @@ async function runRewardAction(action,extra={}){
       if(state.spinInProgress)return;
       state.spinInProgress=true;
       const r=await postAction("spin");
-      state.data.today.spin_used=Math.min(5,Number(state.data.today.spin_used||0)+1);
-      state.data.wallet.balance=Number(state.data.wallet.balance||0)+Number(r.coins||0);
-      state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+Number(r.coins||0);
       const visualOrder=Array.isArray(state.data.settings?.spin_rewards)&&state.data.settings.spin_rewards.length===6?state.data.settings.spin_rewards.map(x=>Number(x.coins||1)):[1,5,10,15,20,30],idx=visualOrder.indexOf(Number(r.coins)),wheel=document.getElementById("spin-wheel");
       if(wheel&&idx!==-1){
         const nextRot=state.currentRotation+(6*360)+(((-90-(-60+idx*60))-(state.currentRotation%360)+360)%360);
@@ -1257,12 +1276,23 @@ async function runRewardAction(action,extra={}){
         await new Promise(res=>setTimeout(res,3600));
         state.currentRotation=nextRot;try{localStorage.setItem("leaf_spin_current_rotation",String(nextRot))}catch(e){}
       }
-      state.spinInProgress=false;startUnifiedCooldown(r.coins,"spin","Coins");refresh().catch(()=>{});
+      state.spinInProgress=false;
+      state.data.today.spin_used=Math.min(5,Number(state.data.today.spin_used||0)+1);
+      if(state.data?.rawUser&&typeof state.data.rawUser.coins==="number"){
+        state.data.wallet.balance=Number(state.data.rawUser.coins);
+        state.data.wallet.lifetime_earned=Number(state.data.rawUser.lifetime_earned||state.data.wallet.lifetime_earned||0);
+      }
+      startUnifiedCooldown(r.coins,"spin","Coins");
+      refresh().catch(()=>{});
     }else if(action==="scratch"){
+      state.scratchInProgress=true;
       const r=await postAction("scratch");
+      state.scratchInProgress=false;
       state.data.today.scratch_used=Math.min(5,Number(state.data.today.scratch_used||0)+1);
-      state.data.wallet.balance=Number(state.data.wallet.balance||0)+Number(r.coins||0);
-      state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+Number(r.coins||0);
+      if(state.data?.rawUser&&typeof state.data.rawUser.coins==="number"){
+        state.data.wallet.balance=Number(state.data.rawUser.coins);
+        state.data.wallet.lifetime_earned=Number(state.data.rawUser.lifetime_earned||state.data.wallet.lifetime_earned||0);
+      }
       revealScratch(r.coins);startUnifiedCooldown(r.coins,"scratch","Coins");refresh().catch(()=>{});
     }
     else if(action==="seed_claim"){
@@ -1650,6 +1680,16 @@ async function boot(){
       if(!payload){finishSplash();location.replace("/login.html");return}
       state.data=payload;
       history.replaceState({leafEarn:true,leafIndex:0,view:"home",tab:"home"},"",location.pathname+location.search+"#home");
+      const CURRENT_APP_VERSION_CODE=1;
+      const upd=payload.settings?.app_update;
+      if(upd&&Number(upd.latest_version_code||1)>CURRENT_APP_VERSION_CODE){
+        const dismissedVer=sessionStorage.getItem("leaf_dismissed_update_v");
+        if(upd.force_update||dismissedVer!==String(upd.latest_version_code)){
+          sessionStorage.setItem("leaf_dismissed_update_v",String(upd.latest_version_code));
+          state.modal="app-update";
+          state.modalData=upd;
+        }
+      }
       render();
       finishSplash();
       startRealtimeNotificationListener(user.uid,fb);

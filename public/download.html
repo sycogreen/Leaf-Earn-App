@@ -25,7 +25,7 @@
 <a class="brand" href="/" aria-label="Leaf Earn home"><img src="/assets/leaf-logo.webp" alt=""><span>Leaf Earn</span></a>
 <nav class="nav-actions" aria-label="Main navigation">
 <a class="pill telegram" href="https://t.me/LeafEarnOfficial" target="_blank" rel="noopener noreferrer">✈ Telegram</a>
-<a class="pill download-nav" href="https://github.com/sycogreen/leaf-earn-android/releases/latest/download/LEAF-EARN.apk">Download App <span aria-hidden="true">↓</span></a>
+<a class="pill download-nav" href="https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk">Download App <span aria-hidden="true">↓</span></a>
 </nav>
 </header>
 <main>
@@ -33,11 +33,11 @@
 <section class="hero">
 <div class="wrap hero-grid">
 <div class="hero-copy">
-<div class="status">🟢 🔥 Active Users Earning Daily · Live</div>
+<div class="status">🟢 🔥 Active Users Earning Daily · <span id="live-apk-version">Latest Release</span></div>
 <h1>Earn Real Rewards <span class="accent">Doing Simple Tasks.</span></h1>
 <p class="lead">Leaf Earn is India's simplest rewards platform. Complete daily tasks, play spin &amp; scratch, answer surveys, and redeem Google Play gift cards with zero investment.</p>
 <div class="hero-actions">
-<a class="pill cta" href="https://github.com/sycogreen/leaf-earn-android/releases/latest/download/LEAF-EARN.apk">⬇ Download APK - Free</a>
+<a class="pill cta" href="https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk">⬇ Download APK - Free</a>
 <a class="pill how" href="#how-it-works">How it works →</a>
 </div>
 <div class="trust" aria-label="Leaf Earn highlights">
@@ -82,7 +82,7 @@
 </div>
 </section>
 <section class="bottom-cta">
-<div class="wrap bottom-card"><div><h2>Your next little win starts here.</h2><p>Download Leaf Earn and explore simple reward activities.</p></div><a class="pill cta" href="https://github.com/sycogreen/leaf-earn-android/releases/latest/download/LEAF-EARN.apk">⬇ Download APK - Free</a></div>
+<div class="wrap bottom-card"><div><h2>Your next little win starts here.</h2><p>Download Leaf Earn and explore simple reward activities.</p></div><a class="pill cta" href="https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk">⬇ Download APK - Free</a></div>
 </section>
 </main>
 <footer class="wrap footer">
@@ -116,7 +116,7 @@
       toast.textContent=message;toast.style.opacity="1";toast.style.transform="translate(-50%,0)";
       clearTimeout(toastTimer);toastTimer=setTimeout(function(){toast.style.opacity="0";toast.style.transform="translate(-50%,12px)";},2600);
     }
-    document.querySelectorAll('a[href*="releases/latest/download/LEAF-EARN.apk"]').forEach(function(link){
+    document.querySelectorAll('a[href*="releases/latest/download/Leaf-Earn.apk"]').forEach(function(link){
       link.addEventListener("click",function(event){
         event.preventDefault();
         var destination=link.href;
@@ -136,6 +136,27 @@
         }
       });
     });
+  } catch(e) {}
+  // Always sync latest APK download URL & version name from Firestore (leaf-earn-1)
+  try {
+    fetch("https://firestore.googleapis.com/v1/projects/leaf-earn-1/databases/(default)/documents/settings/app_update")
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(doc){
+        var fields = doc && doc.fields && doc.fields.value && doc.fields.value.mapValue && doc.fields.value.mapValue.fields;
+        if (!fields) return;
+        var latestUrl = fields.download_url && fields.download_url.stringValue;
+        var latestVer = fields.latest_version_name && fields.latest_version_name.stringValue;
+        if (latestVer) {
+          var vEl = document.getElementById("live-apk-version");
+          if (vEl) vEl.textContent = "v" + latestVer + " Live";
+        }
+        if (latestUrl) {
+          document.querySelectorAll("a.download-nav, a.cta").forEach(function(a){
+            if (a.getAttribute("href") !== "#how-it-works") a.href = latestUrl;
+          });
+        }
+      })
+      .catch(function(){});
   } catch(e) {}
 })();
 </script>
