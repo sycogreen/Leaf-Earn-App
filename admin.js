@@ -181,7 +181,7 @@ async function load() {
       { id: "2", payment_method: "google_play", value_inr: 30, coins_required: 3000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
       { id: "3", payment_method: "google_play", value_inr: 50, coins_required: 5000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
       { id: "4", payment_method: "google_play", value_inr: 100, coins_required: 10000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
-      { id: "5", payment_method: "upi", value_inr: 10, coins_required: 1000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+      { id: "5", payment_method: "upi", value_inr: 30, coins_required: 3000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
       { id: "6", payment_method: "upi", value_inr: 50, coins_required: 5000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
       { id: "7", payment_method: "upi", value_inr: 100, coins_required: 10000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 }
     ];
@@ -204,6 +204,10 @@ async function load() {
     const day = istDate.getUTCDay();
     const startUtcMs = Date.UTC(istDate.getUTCFullYear(), istDate.getUTCMonth(), istDate.getUTCDate() - day, 0, 0, 0) - (5.5 * 3600000);
     const endUtcMs = startUtcMs + (7 * 86400000) - 1000;
+    const prevStartUtcMs = startUtcMs - (7 * 86400000);
+    const prevEndUtcMs = startUtcMs - 1000;
+    const prevWeekKey = new Date(prevStartUtcMs + (5.5 * 3600000)).toISOString().slice(0, 10);
+
     const isEligibleWeekly = t => {
       const amt = Number(t.amount ?? t.coins ?? 0);
       if (!Number.isFinite(amt) || amt <= 0) return false;
@@ -215,25 +219,46 @@ async function load() {
       if (rawType === "admin_adjustment" || rawType.includes("admin")) return /referral/.test(text);
       return /(daily_checkin|check-in|checkin|spin|scratch|mystery|referral|telegram|offerwall|task|survey)/.test(text);
     };
+
+    const byEmailUsers = new Map();
+    users.forEach(u => {
+      const em = String(u.email || u.user_id).toLowerCase().trim();
+      const prev = byEmailUsers.get(em);
+      if (!prev || (prev.user_id.startsWith("migrated_") && !u.user_id.startsWith("migrated_"))) {
+        byEmailUsers.set(em, u);
+      }
+    });
+
     const weeklyScored = [];
-    await Promise.all(users.map(async u => {
-      const txSnap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", u.user_id, "transactions"), fb.orderBy("created_at", "desc"))).catch(() => ({ docs: [] }));
+    const lastWeekQualifiedAll = [];
+    await Promise.all(Array.from(byEmailUsers.values()).map(async u => {
+      const txSnap = await fb.getDocs(fb.collection(fb.db, "users", u.user_id, "transactions")).catch(() => ({ docs: [] }));
       let wkCoins = 0;
+      let prevWkCoins = 0;
       txSnap.docs.forEach(td => {
         const t = td.data();
         const ts = t.created_at ? new Date(t.created_at).getTime() : 0;
-        if (ts >= startUtcMs && ts <= endUtcMs && isEligibleWeekly(t)) {
-          wkCoins += Number(t.amount ?? t.coins ?? 0);
+        if (isEligibleWeekly(t)) {
+          if (ts >= startUtcMs && ts <= endUtcMs) wkCoins += Number(t.amount ?? t.coins ?? 0);
+          if (ts >= prevStartUtcMs && ts <= prevEndUtcMs) prevWkCoins += Number(t.amount ?? t.coins ?? 0);
         }
       });
-      if (wkCoins > 0) {
+      if (wkCoins >= 100) {
         weeklyScored.push({
           username: u.username || u.name || u.email || u.user_id,
           user_id: u.user_id,
           coins: wkCoins
         });
       }
+      if (prevWkCoins >= 100) {
+        lastWeekQualifiedAll.push({
+          username: u.username || u.name || u.email || u.user_id,
+          user_id: u.user_id,
+          coins: prevWkCoins
+        });
+      }
     }));
+
     const rankPrize = (r, c) => Number(c || 0) < 100 ? 0 : (r === 1 ? 800 : r === 2 ? 600 : r === 3 ? 500 : (r === 4 || r === 5) ? 300 : (r === 6 || r === 7) ? 200 : (r >= 8 && r <= 10) ? 100 : 0);
     const standings = weeklyScored
       .sort((a, b) => b.coins - a.coins)
@@ -245,6 +270,19 @@ async function load() {
         coins: u.coins,
         prize: rankPrize(idx + 1, u.coins)
       }));
+
+    lastWeekQualifiedAll.sort((a, b) => b.coins - a.coins);
+    const lastWeekStandings = lastWeekQualifiedAll.slice(0, 10).map((u, idx) => ({
+      rank: idx + 1,
+      username: u.username,
+      user_id: u.user_id,
+      coins: u.coins,
+      prize: rankPrize(idx + 1, u.coins)
+    }));
+    const paidWeeks = settingsMap.distributed_contest_weeks && typeof settingsMap.distributed_contest_weeks === "object"
+      ? settingsMap.distributed_contest_weeks
+      : {};
+    const lastWeekAlreadyDistributed = !!paidWeeks[prevWeekKey];
 
     const totalCoinsHeld = users.reduce((s, u) => s + Number(u.coins || 0), 0);
     const totalLifetime = users.reduce((s, u) => s + Number(u.lifetime_earned || 0), 0);
@@ -264,7 +302,16 @@ async function load() {
       deletion_requests: deletionRequests,
       cpx_alerts: cpxAlerts.filter(a => !a.resolved),
       audit: auditLogs.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))),
-      contest: { week_start: new Date(startUtcMs).toISOString().slice(0, 10), ends_at: endUtcMs, contest_ended: Date.now() > endUtcMs, standings },
+      contest: {
+        week_start: new Date(startUtcMs).toISOString().slice(0, 10),
+        ends_at: endUtcMs,
+        contest_ended: Date.now() > endUtcMs,
+        standings,
+        last_week_key: prevWeekKey,
+        last_week_qualified_count: lastWeekQualifiedAll.length,
+        last_week_standings: lastWeekStandings,
+        last_week_distributed: lastWeekAlreadyDistributed
+      },
       cpx_surveys_enabled: settingsMap.cpx_surveys_enabled !== false,
       upi_payouts_enabled: settingsMap.upi_payouts_enabled !== false,
       app_tasks_enabled: settingsMap.app_tasks_enabled !== false,
@@ -678,15 +725,90 @@ async function uploadCpxLogo(file) {
   }
 }
 
+function updateTaskCategoryUI(catValue) {
+  const f = document.getElementById("task-form");
+  if (!f) return;
+  const cat = String(catValue || f.elements.category?.value || "YouTube / Video Watch");
+  const isVideo = /video/i.test(cat);
+  const ratioNote = document.getElementById("task-ratio-note");
+  const durWrap = document.getElementById("task-duration-wrap");
+  const urlLabel = document.getElementById("task-url-label");
+  const urlInput = f.elements.external_url;
+  const partnerLabel = document.getElementById("task-partner-label");
+  const partnerInput = f.elements.partner_name;
+  const reqLabel = document.getElementById("task-req-label");
+  const noticeBox = document.getElementById("task-category-notice");
+
+  if (ratioNote) {
+    ratioNote.textContent = isVideo
+      ? "Recommended Image Ratio: 3:2 (Landscape Video Thumbnail · e.g. 600×400)"
+      : "Recommended Image Ratio: 2:2 / 1:1 (Square App/Offer Icon · e.g. 400×400)";
+  }
+  if (durWrap) durWrap.style.display = isVideo ? "" : "none";
+  if (urlLabel) {
+    urlLabel.textContent = isVideo
+      ? "Video URL (YouTube / Video Link)"
+      : cat === "App Offers"
+        ? "Partner App / Play Store Link"
+        : cat === "Survey Wall"
+          ? "Partner Survey Wall URL"
+          : "Partner Website / Signup URL";
+  }
+  if (urlInput) {
+    urlInput.placeholder = isVideo
+      ? "https://youtu.be/..."
+      : cat === "App Offers"
+        ? "https://play.google.com/store/apps/details?id=..."
+        : "https://...";
+  }
+  if (partnerLabel) {
+    partnerLabel.textContent = isVideo
+      ? "Channel / Creator Name"
+      : cat === "App Offers"
+        ? "App / Developer Name"
+        : cat === "Survey Wall"
+          ? "Survey Provider Name"
+          : "Website / Partner Name";
+  }
+  if (partnerInput) {
+    partnerInput.placeholder = isVideo ? "e.g. Leaf Earn Official" : "e.g. Partner Brand";
+  }
+  if (reqLabel) {
+    reqLabel.textContent = isVideo
+      ? "Watch Notes / Instructions"
+      : cat === "App Offers"
+        ? "App Offer Steps (Install, Register, Open, etc.)"
+        : "Verification / Completion Steps";
+  }
+  if (noticeBox) {
+    noticeBox.textContent = isVideo
+      ? "YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view."
+      : cat === "App Offers"
+        ? "App Offers use a 2:2 square icon. Enter the partner app download/offer link and clear steps to earn coins."
+        : cat === "Survey Wall"
+          ? "Survey Wall tasks use a 2:2 square icon. Enter the survey partner URL and eligibility details."
+          : "Website / Signup offers use a 2:2 square icon. Enter the partner signup link and verification notes.";
+  }
+  const prevImg = document.querySelector("#task-image-preview img");
+  if (prevImg) {
+    prevImg.style.width = isVideo ? "150px" : "100px";
+    prevImg.style.height = "100px";
+    prevImg.style.aspectRatio = isVideo ? "3/2" : "1/1";
+  }
+}
+
 async function uploadTaskImage(file) {
   if (!file) return;
   try {
-    const dataUrl = await compressImageToDataUrl(file, 640);
+    const dataUrl = await compressImageToDataUrl(file, 420);
     const f = document.getElementById("task-form");
+    const isVideo = /video/i.test(String(f?.elements?.category?.value || ""));
     if (f) f.elements.thumbnail_url.value = dataUrl;
     const preview = document.getElementById("task-image-preview");
-    if (preview) preview.innerHTML = `<img src="${dataUrl}" alt="Task preview" style="width:120px;height:90px;object-fit:cover;border-radius:12px;border:1px solid var(--border)"><small style="display:block;color:var(--muted)">Image ready · Save task to apply.</small>`;
-    message("Task image prepared.", true);
+    if (preview) {
+      preview.innerHTML = `<img src="${dataUrl}" alt="Task preview" style="width:${isVideo ? "150px" : "100px"};height:100px;aspect-ratio:${isVideo ? "3/2" : "1/1"};object-fit:cover;border-radius:12px;border:1px solid var(--border)"><small style="display:block;color:var(--muted)">Compressed (${isVideo ? "3:2" : "2:2"}) · Ready to save.</small>`;
+    }
+    message("Task image compressed & ready!", true);
   } catch (err) {
     message(err.message || "Task image failed.");
   }
@@ -804,9 +926,25 @@ function migrationPanel() {
 }
 
 function overview() {
-  const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
-  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 100 weekly eligible coins)</p></div>${(c.standings || []).length ? `<button type="button" class="btn btn-sm ${c.contest_ended ? "" : "btn-line"}" data-admin="distribute-top10" ${c.contest_ended ? "" : "disabled title='Unlocks automatically after Saturday 11:59 PM IST'"}>${c.contest_ended ? "Distribute Top 10 Prizes" : "Contest Active · Unlocks Sat 11:59 PM IST"}</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
-  return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${migrationPanel()}${contest}${dataIntegrity()}`;
+  const c = state.data.contest || {};
+  const rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
+  const contest = `<section class="panel contest-admin-panel"><div class="screen-title"><h2>Current Weekly Contest · Qualified Standings (100+ Coins)</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Only users with 100+ weekly eligible coins qualify)</p></div>${table(["Rank", "Participant", "Weekly Score", "Prize"], rows || '<tr><td colspan="4">No players have reached 100+ weekly eligible coins yet.</td></tr>')}</section>`;
+
+  const lwCount = Number(c.last_week_qualified_count || 0);
+  const lwDone = !!c.last_week_distributed;
+  const lwRows = (c.last_week_standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag ${lwDone ? "neutral" : "approved"}">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
+  const lastWeekSection = `<section class="panel" style="margin:14px 0;border:1.5px solid ${lwDone ? "#e5e7eb" : "#bbf7d0"}">
+    <div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+      <div>
+        <h2>Distribute Last Weekly Leaderboard Prize</h2>
+        <p style="margin:4px 0 0;font-weight:700;color:#15803d">${num(lwCount)} ${lwCount === 1 ? "participant" : "participants"} participated (qualified with 100+ coins · Week ${esc(c.last_week_key || "")})</p>
+      </div>
+      <button type="button" class="btn btn-sm ${lwDone || lwCount === 0 ? "btn-line" : ""}" data-admin="distribute-top10" ${lwDone || lwCount === 0 ? "disabled" : ""}>${lwDone ? "✓ Prizes Distributed (Locked)" : lwCount === 0 ? "No Eligible Participants" : `Distribute Prize (${Math.min(10, lwCount)} Winners)`}</button>
+    </div>
+    ${table(["Rank", "Qualified Participant", "Last Week Score", "Reward"], lwRows || '<tr><td colspan="4">0 participants qualified (100+ coins) in last week’s leaderboard.</td></tr>')}
+  </section>`;
+
+  return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${contest}${lastWeekSection}${dataIntegrity()}`;
 }
 
 function tasksV2() {
@@ -814,32 +952,34 @@ function tasksV2() {
   const allTasks = state.data.tasks || [], archivedCount = allTasks.filter(x => !!x.deleted_at).length;
   const t = allTasks.filter(x => state.showArchivedTasks ? !!x.deleted_at : !x.deleted_at).map(x => {
     const archived = !!x.deleted_at;
-    return `<tr><td>${x.thumbnail_url ? `<img src="${esc(x.thumbnail_url)}" alt="" style="width:48px;height:36px;object-fit:cover;border-radius:7px;vertical-align:middle;margin-right:7px">` : ""}<b>${esc(x.title)}</b><small style="display:block;color:var(--muted)">${esc(x.category)}</small></td><td>${num(x.reward_coins)}</td><td>${num(x.video_duration_seconds || 30)} sec</td><td><span class="tag ${x.active !== false && !archived ? "" : "neutral"}">${archived ? "Archived" : x.active !== false ? "Active" : "Inactive"}</span></td><td><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-line" data-admin="task-edit" data-id="${esc(x.id)}">Edit</button>${!archived ? `<button class="btn btn-sm btn-line" data-admin="task-toggle" data-id="${esc(x.id)}">${x.active !== false ? "Deactivate" : "Activate"}</button><button class="btn btn-sm btn-danger" data-admin="task-delete" data-id="${esc(x.id)}">Delete</button>` : ""}</div></td></tr>`;
+    const isVid = /video/i.test(String(x.category || ""));
+    return `<tr><td>${x.thumbnail_url ? `<img src="${esc(x.thumbnail_url)}" alt="" style="width:${isVid ? "54px" : "40px"};height:${isVid ? "36px" : "40px"};object-fit:cover;border-radius:7px;vertical-align:middle;margin-right:7px">` : ""}<b>${esc(x.title)}</b><small style="display:block;color:var(--muted)">${esc(x.category)}${x.partner_name ? " · " + esc(x.partner_name) : ""}</small></td><td>${num(x.reward_coins)}</td><td>${isVid ? num(x.video_duration_seconds || 30) + " sec" : "2:2 Offer"}</td><td><span class="tag ${x.active !== false && !archived ? "" : "neutral"}">${archived ? "Archived" : x.active !== false ? "Active" : "Inactive"}</span></td><td><div style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-sm btn-line" data-admin="task-edit" data-id="${esc(x.id)}">Edit</button>${!archived ? `<button class="btn btn-sm btn-line" data-admin="task-toggle" data-id="${esc(x.id)}">${x.active !== false ? "Deactivate" : "Activate"}</button><button class="btn btn-sm btn-danger" data-admin="task-delete" data-id="${esc(x.id)}">Delete</button>` : ""}</div></td></tr>`;
   }).join("");
 
   const s = (state.data.submissions || []).map(x => `<tr><td>${esc(x.username || String(x.user_id || "").slice(0, 10))}</td><td>${esc(x.title)}</td><td>${num(x.reward_coins)}</td><td>${esc(x.proof_text || "—")}</td><td>${date(x.submitted_at)}</td><td>${x.status === "pending" ? `<button class="btn btn-sm" data-admin="task-review" data-id="${esc(x.id)}" data-uid="${esc(x.user_id || x.uid || "")}" data-status="approved">Approve</button> <button class="btn btn-sm btn-danger" data-admin="task-review" data-id="${esc(x.id)}" data-uid="${esc(x.user_id || x.uid || "")}" data-status="rejected">Reject</button>` : esc(x.status)}</td></tr>`).join("");
 
-  return `<div class="screen-title"><h1>Task &amp; offer management</h1><p>Create and maintain the active task catalogue. Task edits never rewrite historical submissions.</p></div>
+  return `<div class="screen-title"><h1>Task &amp; offer management</h1><p>Create and maintain the active task catalogue. Video tasks use 3:2 thumbnails; App/Website/Survey offers use 2:2 square icons.</p></div>
   <section class="panel" style="margin-bottom:14px"><h3 id="task-form-heading">Create a task</h3>
-    <form id="task-form"><input type="hidden" name="id" value="">
+    <form id="task-form" novalidate><input type="hidden" name="id" value="">
       <div class="stats-grid">
-        <div class="field"><label>Title</label><input name="title" required maxlength="100"></div>
-        <div class="field"><label>Category</label><select name="category">${categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></div>
+        <div class="field"><label>Category</label><select name="category" id="task-category-select">${categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}</select></div>
+        <div class="field"><label>Title</label><input name="title" required maxlength="100" placeholder="Enter task or offer title"></div>
         <div class="field"><label>Reward coins</label><input name="reward_coins" type="number" min="0" max="100000" value="25"></div>
-        <div class="field"><label>Required watch duration (seconds)</label><input name="video_duration_seconds" type="number" min="0" max="86400" value="0"></div>
+        <div class="field" id="task-duration-wrap"><label>Required watch duration (seconds)</label><input name="video_duration_seconds" type="number" min="0" max="86400" value="30"></div>
       </div>
-      <div class="field"><label>Upload task image</label><input name="task_image_file" id="task-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><small>JPG, PNG, WebP or GIF · max 4 MB.</small><div id="task-image-preview" style="margin-top:9px"></div></div>
+      <div class="field"><label id="task-partner-label">Channel / Creator Name</label><input name="partner_name" maxlength="100" placeholder="e.g. Leaf Earn Official"></div>
+      <div class="field"><label>Upload task image</label><input name="task_image_file" id="task-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><small id="task-ratio-note" style="font-weight:700;color:#15803d">Recommended Image Ratio: 3:2 (Landscape Video Thumbnail · e.g. 600×400)</small><div id="task-image-preview" style="margin-top:9px"></div></div>
       <div class="field"><label>Thumbnail URL (optional fallback)</label><input name="thumbnail_url" type="text" placeholder="https://..."></div>
-      <div class="field"><label>Partner / Video URL</label><input name="external_url" type="url" placeholder="https://..."></div>
-      <div class="field"><label>Description / Instructions</label><textarea name="description" rows="2" required maxlength="500"></textarea></div>
-      <div class="field"><label>Requirements / verification notes</label><input name="requirements" maxlength="500"></div>
+      <div class="field"><label id="task-url-label">Video URL (YouTube / Video Link)</label><input name="external_url" type="text" placeholder="https://youtu.be/..."></div>
+      <div class="field"><label>Description / Instructions</label><textarea name="description" rows="2" required maxlength="500" placeholder="Clear instructions for the user"></textarea></div>
+      <div class="field"><label id="task-req-label">Watch Notes / Instructions</label><input name="requirements" maxlength="500" placeholder="Optional verification notes"></div>
       <label style="font-size:12px"><input type="checkbox" name="active" checked> Active</label>
-      <p class="notice" style="margin:10px 0">YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="task-save-button">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div>
+      <p class="notice" id="task-category-notice" style="margin:10px 0">YouTube does not permit incentivized views. YouTube / Video Watch entries are shown as non-rewarded information cards; elapsed watch time is not proof of a valid view.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="task-save-button" data-admin="task-save-direct">Create task</button><button class="btn btn-line" type="button" data-admin="task-form-reset">Clear form</button></div>
     </form>
   </section>
   <div class="section-head task-catalogue-head"><h2>Task catalogue</h2><button type="button" class="btn btn-sm btn-line" data-admin="tasks-archived-toggle">${state.showArchivedTasks ? "Show Active Tasks" : `Show Archived (${num(archivedCount)})`}</button></div>
-  ${table(["Task", "Reward", "Duration", "Status", "Actions"], t || '<tr><td colspan="5">No tasks found.</td></tr>')}
+  ${table(["Task", "Reward", "Type / Duration", "Status", "Actions"], t || '<tr><td colspan="5">No tasks found.</td></tr>')}
   <div class="section-head"><h2>Submission review queue</h2></div>
   ${table(["User", "Task", "Reward", "Proof note", "Submitted", "Review"], s || '<tr><td colspan="6">No submissions waiting.</td></tr>')}`;
 }
@@ -891,7 +1031,7 @@ function packages() {
     const rows = state.data.packages.filter(p => (p.payment_method || "google_play") === method).map(p => `<tr><td>${num(p.coins_required)}</td><td>₹${num(p.value_inr)}</td><td><span class="tag ${p.active !== false ? "" : "neutral"}">${p.active !== false ? "Enabled" : "Disabled"}</span></td><td>${p.inventory_count === null || p.inventory_count === undefined ? "Manual / on-demand" : num(p.inventory_count)}</td><td>${num(p.per_user_limit || 2)}</td><td>${num(p.daily_limit || 100)}</td><td><button class="btn btn-sm btn-soft" data-admin="package-edit" data-id="${esc(p.id)}">Edit</button></td></tr>`).join("");
     return `<section class="panel payout-package-section"><h2>${method === "upi" ? "UPI Payout Packages" : "Google Play Gift Card Packages"}</h2>${table(["Coins required", "₹ value", "Status", "Inventory", "Per-user limit", "Daily limit", "Edit"], rows || '<tr><td colspan="7">No packages.</td></tr>')}</section>`;
   };
-  return `<div class="screen-title"><h1>Payout Packages (Gift Cards &amp; UPI)</h1><p>Configure each payout method independently, including coin cost, INR value and request limits.</p></div>
+  return `<div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h1>Payout Packages (Gift Cards &amp; UPI)</h1><p>Configure each payout method independently, including coin cost, INR value and request limits.</p></div><button type="button" class="btn btn-sm" data-admin="seed-standard-packages">Sync ₹30, ₹50 &amp; ₹100 Packages</button></div>
   ${section("google_play")}${section("upi")}
   <section class="panel"><h2>Add payout package</h2><form id="package-form"><div class="stats-grid">
     <div class="field"><label>Payment method</label><select name="payment_method"><option value="google_play">Google Play Gift Card</option><option value="upi">UPI Payout</option></select></div>
@@ -937,14 +1077,38 @@ function rewards() {
 }
 
 function referralTracking() {
-  const all = state.data.referrals || [];
+  const rawAll = state.data.referrals || [];
+  const userMap = new Map((state.data.users || []).map(u => [u.user_id, u]));
   const isCredited = r => r.status === "rewarded" || r.rewarded === true || !!r.rewarded_at;
+  const getPriority = r => {
+    if (isCredited(r)) return 5;
+    const d = Math.min(3, Math.max(0, Number(r.checkin_days || 0)));
+    if (d >= 3) return 1;
+    if (d === 2) return 2;
+    if (d === 1) return 3;
+    return 4;
+  };
+  const all = [...rawAll].sort((a, b) => {
+    const pa = getPriority(a), pb = getPriority(b);
+    if (pa !== pb) return pa - pb;
+    const ta = a.created_at ? new Date(a.created_at).getTime() : 0;
+    const tb = b.created_at ? new Date(b.created_at).getTime() : 0;
+    return tb - ta;
+  });
   const ready = all.filter(r => Number(r.checkin_days || 0) >= 3 && !isCredited(r)).length;
   const flagged = all.filter(r => isCredited(r)).length;
-  const rows = all.map(r => {
+  const cards = all.map(r => {
+    const refd = userMap.get(r.referred_uid) || {};
+    const refr = userMap.get(r.referrer_uid) || {};
     const days = Math.min(3, Number(r.checkin_days || 0)), credited = isCredited(r), isReady = days >= 3 && !credited;
-    const progress = `<b>${days}/3</b><div style="height:7px;background:#e8eee7;border-radius:9px;overflow:hidden;margin-top:6px"><span style="display:block;width:${days / 3 * 100}%;height:100%;background:${days === 3 ? "#16803d" : "#91A98B"}"></span></div>`;
-    return `<tr><td><b>${esc(r.referred_username || r.referred_uid || "User")}</b></td><td><b>${esc(r.referrer_uid || "—")}</b></td><td>${dateIST(r.created_at)}</td><td style="min-width:90px">${progress}</td><td>${credited ? '<span class="tag approved">Transaction verified</span>' : isReady ? '<span class="tag pending">Ready · 200 coins</span>' : '<span class="tag neutral">In progress</span>'}</td><td>${isReady ? `<button class="btn btn-sm" data-admin="referral-credit" data-id="${esc(r.id)}" data-referrer="${esc(r.referrer_uid)}">Credit 200 Coins</button>` : credited ? '<b style="color:#16803d">Transaction recorded</b>' : '<span style="color:var(--muted)">Waiting for 3/3</span>'}</td></tr>`;
+    return `<article class="panel" style="margin:0 0 12px;display:grid;gap:12px">
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">REFERRED USER</small><div style="font-weight:800;font-size:15px">${esc(refd.name || r.referred_username || "User")}</div><small style="display:block;color:var(--muted)">${esc(r.referred_uid || "—")}</small><small style="display:block;color:var(--muted)">${esc(refd.email || r.referred_email || "")}</small></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">REFERRER</small><div style="font-weight:800;font-size:15px">${esc(refr.name || refr.username || r.referrer_uid || "—")}</div><small style="display:block;color:var(--muted)">${esc(r.referrer_uid || "—")}</small><small style="display:block;color:var(--muted)">${esc(refr.email || r.referrer_email || "")}</small></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">SIGNUP DATE (IST)</small><div style="font-weight:700">${dateIST(r.created_at)}</div></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">DAILY CHECK-INS</small><div style="font-weight:800">${days}/3</div></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">REWARD STATUS</small><div style="margin-top:4px">${credited ? '<span class="tag approved">Transaction verified</span>' : isReady ? '<span class="tag pending">Ready · 200 coins</span>' : '<span class="tag neutral">In progress</span>'}</div></div>
+      <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">ADMIN ACTION</small><div style="margin-top:4px">${isReady ? `<button class="btn btn-sm" data-admin="referral-credit" data-id="${esc(r.id)}" data-referrer="${esc(r.referrer_uid)}">Credit 200 Coins</button>` : credited ? '<b style="color:#16803d">Transaction recorded</b>' : '<span style="color:var(--muted)">Waiting for 3/3</span>'}</div></div>
+    </article>`;
   }).join("");
   return `<div class="screen-title"><h1>Referral Tracking</h1><p>Live progress from distinct daily check-ins. Referrer reward: 200 coins after 3/3.</p></div>
   <div class="stats-grid">
@@ -954,11 +1118,35 @@ function referralTracking() {
     <div class="stat-card"><small>Ledger matched</small><strong>${num(flagged)}</strong></div>
     <div class="stat-card"><small>Transactions verified</small><strong>${num(flagged)}</strong></div>
   </div>
-  ${table(["Referred user", "Referrer", "Signup date (IST)", "Daily check-ins", "Reward status", "Admin action"], rows || '<tr><td colspan="6">No referral signups found.</td></tr>')}`;
+  <div>${cards || '<div class="panel"><div class="empty">No referral signups found.</div></div>'}</div>`;
 }
 
 function announcements() {
-  return `<div class="screen-title"><h1>Announcements</h1><p>Send an in-app &amp; push-ready message to all active users.</p></div><div class="panel"><form id="announce-form"><div class="field"><label>Title</label><input name="title" required maxlength="100" placeholder="CPX Research Surveys Are Live!"></div><div class="field"><label>Message</label><textarea name="body" rows="4" required maxlength="500"></textarea></div><button class="btn">Publish announcement</button></form></div>`;
+  return `<div class="screen-title"><h1>Announcements</h1><p>Send an in-app &amp; push notification to all active users with page redirect.</p></div><div class="panel"><form id="announce-form">
+    <div class="field"><label>Title</label><input name="title" required maxlength="100" placeholder="CPX Research Surveys Are Live!"></div>
+    <div class="field"><label>Notification Icon</label><select name="icon">
+      <option value="announcement">📣 Megaphone / Announcement</option>
+      <option value="coin">🪙 Gold Leaf Coin</option>
+      <option value="gift">🎁 Gift Box / Bonus</option>
+      <option value="trophy">🏆 Trophy / Contest</option>
+      <option value="bell">🔔 Bell / Alert</option>
+    </select></div>
+    <div class="field"><label>Redirect Page (on notification tap)</label><select name="screen">
+      <option value="home">Home Screen</option>
+      <option value="surveys">Surveys (CPX Research)</option>
+      <option value="tasks">Tasks Marketplace</option>
+      <option value="leaderboard">Weekly Leaderboard</option>
+      <option value="checkin">Daily Check-in</option>
+      <option value="spin">Spin &amp; Win</option>
+      <option value="scratch">Scratch &amp; Win</option>
+      <option value="quiz">Easy Math Quiz</option>
+      <option value="wallet">Wallet &amp; Payouts</option>
+      <option value="refer">Refer &amp; Earn</option>
+      <option value="profile">Profile</option>
+    </select></div>
+    <div class="field"><label>Message</label><textarea name="body" rows="4" required maxlength="500"></textarea></div>
+    <button class="btn">Publish announcement</button>
+  </form></div>`;
 }
 
 function cpxSurveyPanel() {
@@ -990,8 +1178,26 @@ function unityAdsSettings() {
   </section>`;
 }
 
+function appUpdateSettingsPanel() {
+  const s = state.data.settingsMap || {};
+  const upd = s.app_update || {};
+  const defaultApk = s.apk_download_url || "https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk";
+  return `<section class="panel" style="margin:14px 0;border:1px solid #bbf7d0"><div class="screen-title"><h2>App Version &amp; In-App Update Control</h2><p>Push new APK releases to all users. When Latest Version Code is higher than the installed app (v1), users see an instant Update Now popup.</p></div>
+    <form id="app-update-form">
+      <div class="stats-grid">
+        <div class="field"><label>Latest Version Code (integer)</label><input name="latest_version_code" type="number" min="1" value="${num(upd.latest_version_code || 1)}" required><small>Current base APK is 1. Set to 2, 3, etc. to trigger update prompt.</small></div>
+        <div class="field"><label>Latest Version Name</label><input name="latest_version_name" type="text" value="${esc(upd.latest_version_name || "1.0.0")}" placeholder="1.0.1" required></div>
+      </div>
+      <div class="field"><label>Latest APK Download URL</label><input name="download_url" type="url" value="${esc(upd.download_url || defaultApk)}" required><small>Used by both the in-app Update popup and download.html page.</small></div>
+      <div class="field"><label>What's New / Release Notes</label><textarea name="release_notes" rows="2" maxlength="300">${esc(upd.release_notes || "Bug fixes, faster rewards, and improved stability.")}</textarea></div>
+      <label style="display:flex;align-items:center;gap:10px;margin:10px 0;font-weight:700"><input type="checkbox" name="force_update" ${upd.force_update ? "checked" : ""}> Force Update (users must update to continue)</label>
+      <button type="submit" class="btn" style="margin-top:6px">Save &amp; Publish App Update</button>
+    </form>
+  </section>`;
+}
+
 function featureSettings() {
-  return `<div class="screen-title"><h1>Settings</h1><p>Control launch features globally in Cloud Firestore.</p></div>${cpxSurveyPanel()}${unityAdsSettings()}
+  return `<div class="screen-title"><h1>Settings</h1><p>Control launch features globally in Cloud Firestore.</p></div>${appUpdateSettingsPanel()}${cpxSurveyPanel()}${unityAdsSettings()}
   <section class="panel"><h2>Wallet &amp; payouts</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>UPI Payouts</b><small style="display:block;color:var(--muted)">When off, the UPI tab and payout packages are hidden.</small></span><input type="checkbox" data-admin-config="upi_payouts_enabled" ${state.data.upi_payouts_enabled === true ? "checked" : ""}></label></section>
   <section class="panel"><h2>Home screen</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>App Tasks</b><small style="display:block;color:var(--muted)">When off, Top Tasks cards are hidden from Home.</small></span><input type="checkbox" data-admin-config="app_tasks_enabled" ${state.data.app_tasks_enabled === true ? "checked" : ""}></label></section>`;
 }
@@ -1052,7 +1258,7 @@ function render() {
   const groups = [
     ["Operations", [["overview", "Overview"], ["tasks", "Tasks"], ["redemptions", "Redemptions"], ["users", "Users"]]],
     ["Monetization & Growth", [["promo", "Promo Codes"], ["packages", "Payout Packages"], ["rewards", "Rewards"], ["referrals", "Referral Tracking"], ["announcements", "Announcements"], ["settings", "Settings"]]],
-    ["Moderation & Logs", [["bug-reports", "Bug Reports"], ["message-reports", "Chat Safety"], ["suggestions", "Suggestions"], ["deletion-requests", "Deletion Requests"], ["audit", "Audit Log"]]]
+    ["Moderation & Logs", [["bug-reports", "Bug Reports"], ["suggestions", "Suggestions"], ["deletion-requests", "Deletion Requests"], ["audit", "Audit Log"]]]
   ];
   const flat = groups.flatMap(g => g[1]);
   const counts = {
@@ -1084,6 +1290,7 @@ root.addEventListener("change", async e => {
   if (e.target?.id === "admin-json-file") { const f = e.target.files?.[0]; e.target.value = ""; await importAdminSnapshotJson(f); return; }
   if (e.target?.id === "cpx-logo-file") { await uploadCpxLogo(e.target.files?.[0]); return; }
   if (e.target?.id === "task-image-file") { await uploadTaskImage(e.target.files?.[0]); return; }
+  if (e.target?.id === "task-category-select") { updateTaskCategoryUI(e.target.value); return; }
   if (e.target.matches("[data-admin-config]")) {
     const fb = await getFb();
     const key = e.target.dataset.adminConfig;
@@ -1118,12 +1325,24 @@ root.addEventListener("click", async e => {
 
   try {
     if (a === "export-full-backup") { exportFullBackupJson(); }
+    else if (a === "task-save-direct") { await handleSaveTaskForm(fb); }
     else if (a === "distribute-top10") {
-      const winners = state.data.contest?.standings || [];
-      if (!winners.length) { message("No qualified Top 10 players yet."); return; }
-      if (!confirm(`Credit weekly prizes to ${winners.length} Top 10 winners now?`)) return;
+      const c = state.data.contest || {};
+      const weekKey = c.last_week_key;
+      if (!weekKey || c.last_week_distributed) { message("Last weekly leaderboard prizes are already distributed."); return; }
+      const winners = (c.last_week_standings || []).filter(w => Number(w.prize || 0) > 0 && w.user_id);
+      if (!winners.length) { message("No qualified participants (100+ coins) in last week's leaderboard."); return; }
+      if (!confirm(`Distribute last weekly leaderboard prizes to ${winners.length} qualified winner(s) for week ${weekKey}? This action locks the button permanently for this week.`)) return;
+      b.disabled = true;
+      b.textContent = "Distributing…";
+      const freshSet = await fb.getDoc(fb.doc(fb.db, "settings", "distributed_contest_weeks")).catch(() => null);
+      const existingMap = (freshSet && freshSet.exists() && freshSet.data()?.value) ? freshSet.data().value : {};
+      if (existingMap[weekKey]) {
+        message("Already distributed for this week!", true);
+        await load();
+        return;
+      }
       for (const w of winners) {
-        if (!w.prize || !w.user_id) continue;
         await fb.updateDoc(fb.doc(fb.db, "users", w.user_id), {
           coins: fb.increment(w.prize),
           lifetime_earned: fb.increment(w.prize),
@@ -1132,14 +1351,22 @@ root.addEventListener("click", async e => {
         });
         await fb.addDoc(fb.collection(fb.db, "users", w.user_id, "transactions"), {
           title: `Weekly Contest Prize (Rank #${w.rank})`,
+          activity_type: "contest_prize",
           amount: w.prize,
           status: "completed",
+          reference: `contest_${weekKey}_rank_${w.rank}`,
           created_at: new Date().toISOString()
         });
-        await notifyUser(fb, w.user_id, `🏆 Weekly Contest Prize Won! (+${w.prize} Coins)`, `You finished #${w.rank} and earned ${w.prize} Gold Leaf Coins.`, "leaderboard");
+        await notifyUser(fb, w.user_id, `🏆 Weekly Contest Prize Won! (+${w.prize} Coins)`, `You finished #${w.rank} in last week's leaderboard and earned ${w.prize} Gold Leaf Coins!`, "leaderboard");
       }
-      await logAudit(fb, "distribute_top10_prizes", "contest", new Date().toISOString().slice(0, 10), { count: winners.length });
-      message(`Distributed Top 10 prizes to ${winners.length} winners!`, true);
+      await fb.setDoc(fb.doc(fb.db, "settings", "distributed_contest_weeks"), {
+        value: {
+          ...existingMap,
+          [weekKey]: { distributed_at: new Date().toISOString(), winners_count: winners.length, participants_count: Number(c.last_week_qualified_count || winners.length) }
+        }
+      }, { merge: true });
+      await logAudit(fb, "distribute_last_weekly_prize", "contest", weekKey, { winners: winners.length, qualified: c.last_week_qualified_count });
+      message(`Distributed prizes to ${winners.length} winner(s) & locked button!`, true);
       await load();
     }
     else if (a === "delete-user") {
@@ -1247,10 +1474,12 @@ root.addEventListener("click", async e => {
       const f = document.getElementById("task-form");
       if (t && f) {
         f.elements.id.value = t.id; f.elements.title.value = t.title || ""; f.elements.category.value = t.category || "App Offers";
+        if (f.elements.partner_name) f.elements.partner_name.value = t.partner_name || "";
         f.elements.reward_coins.value = t.reward_coins || 25; f.elements.video_duration_seconds.value = t.video_duration_seconds || 30;
         f.elements.thumbnail_url.value = t.thumbnail_url || "";
         f.elements.external_url.value = t.external_url || ""; f.elements.description.value = t.description || "";
         f.elements.requirements.value = t.requirements || ""; f.elements.active.checked = t.active !== false;
+        updateTaskCategoryUI(t.category || "App Offers");
         document.getElementById("task-form-heading").textContent = "Edit Task";
         document.getElementById("task-save-button").textContent = "Update Task";
       }
@@ -1267,6 +1496,22 @@ root.addEventListener("click", async e => {
       await fb.updateDoc(fb.doc(fb.db, "task_submissions", b.dataset.id), { status: st });
       if (st === "rejected") await notifyUser(fb, uid, "Task review update", "Your task submission was reviewed and not approved.", "tasks");
       message("Submission updated.", true); await load();
+    }
+    else if (a === "seed-standard-packages") {
+      const std = [
+        { id: "1", payment_method: "google_play", value_inr: 15, coins_required: 1500, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "2", payment_method: "google_play", value_inr: 30, coins_required: 3000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "3", payment_method: "google_play", value_inr: 50, coins_required: 5000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "4", payment_method: "google_play", value_inr: 100, coins_required: 10000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "5", payment_method: "upi", value_inr: 30, coins_required: 3000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "6", payment_method: "upi", value_inr: 50, coins_required: 5000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 },
+        { id: "7", payment_method: "upi", value_inr: 100, coins_required: 10000, active: true, inventory_count: null, per_user_limit: 2, daily_limit: 100 }
+      ];
+      for (const p of std) {
+        await fb.setDoc(fb.doc(fb.db, "packages", p.id), p, { merge: true });
+      }
+      message("₹30 (3,000), ₹50 (5,000) & ₹100 (10,000) packages synced!", true);
+      await load();
     }
     else if (a === "package-edit") {
       const p = state.data.packages.find(x => String(x.id) === String(b.dataset.id));
@@ -1300,6 +1545,56 @@ root.addEventListener("click", async e => {
     message(err.message || "Action failed.");
   }
 });
+
+async function handleSaveTaskForm(fb) {
+  const f = document.getElementById("task-form");
+  if (!f) { message("Task form not found."); return; }
+  const btn = document.getElementById("task-save-button");
+  if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+  try {
+    const d = new FormData(f), id = String(d.get("id") || "").trim();
+    const thumb = String(d.get("thumbnail_url") || "").trim();
+    if (thumb.length > 900000) { message("Task image is too large. Please upload a smaller image."); return; }
+    const cat = String(d.get("category") || "YouTube / Video Watch").trim();
+    const isVid = /video/i.test(cat);
+    const titleVal = String(d.get("title") || "").trim();
+    const descVal = String(d.get("description") || "").trim();
+    if (!titleVal) { message("Enter a task title."); return; }
+    if (!descVal) { message("Enter task description / instructions."); return; }
+    const taskDocId = id || ("task_" + Date.now());
+    const payload = {
+      id: taskDocId,
+      title: titleVal,
+      category: cat,
+      partner_name: String(d.get("partner_name") || "").trim(),
+      image_ratio: isVid ? "3:2" : "2:2",
+      reward_coins: Number(d.get("reward_coins") || 0),
+      video_duration_seconds: isVid ? Number(d.get("video_duration_seconds") || 0) : 0,
+      thumbnail_url: thumb,
+      external_url: String(d.get("external_url") || "").trim(),
+      description: descVal,
+      requirements: String(d.get("requirements") || "").trim(),
+      active: d.has("active"),
+      deleted_at: null
+    };
+    if (id) {
+      await fb.setDoc(fb.doc(fb.db, "tasks", taskDocId), payload, { merge: true });
+      message("Task updated!", true);
+    } else {
+      await fb.setDoc(fb.doc(fb.db, "tasks", taskDocId), { ...payload, created_at: new Date().toISOString() });
+      message("Task created & saved!", true);
+    }
+    f.reset();
+    if (f.elements.id) f.elements.id.value = "";
+    const prevBox = document.getElementById("task-image-preview");
+    if (prevBox) prevBox.innerHTML = "";
+    await load();
+  } catch (taskErr) {
+    message("Task save error: " + (taskErr?.message || "Failed"));
+  } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "Create task"; }
+  }
+}
 
 root.addEventListener("submit", async e => {
   e.preventDefault();
@@ -1344,8 +1639,13 @@ root.addEventListener("submit", async e => {
     }
     else if (f.id === "announce-form") {
       const d = new FormData(f);
-      await fb.addDoc(fb.collection(fb.db, "announcements"), { title: d.get("title"), body: d.get("body"), created_at: new Date().toISOString() });
-      f.reset(); message("Announcement published!", true);
+      const title = String(d.get("title") || "").trim();
+      const body = String(d.get("body") || "").trim();
+      const screen = String(d.get("screen") || "home").trim();
+      const icon = String(d.get("icon") || "announcement").trim();
+      const nowIso = new Date().toISOString();
+      await fb.addDoc(fb.collection(fb.db, "announcements"), { title, body, screen, icon, type: "announcement", created_at: nowIso });
+      f.reset(); message("Announcement published & push alert triggered for all users!", true);
     }
     else if (f.id === "cpx-logo-form") {
       const url = String(new FormData(f).get("image_url") || "").trim();
@@ -1353,16 +1653,7 @@ root.addEventListener("submit", async e => {
       message("CPX Research logo saved!", true); await load();
     }
     else if (f.id === "task-form") {
-      const d = new FormData(f), id = String(d.get("id") || "").trim();
-      const payload = {
-        title: d.get("title"), category: d.get("category"), reward_coins: Number(d.get("reward_coins") || 0),
-        video_duration_seconds: Number(d.get("video_duration_seconds") || 0), thumbnail_url: d.get("thumbnail_url") || "",
-        external_url: d.get("external_url") || "", description: d.get("description") || "",
-        requirements: d.get("requirements") || "", active: d.has("active")
-      };
-      if (id) await fb.updateDoc(fb.doc(fb.db, "tasks", id), payload);
-      else await fb.addDoc(fb.collection(fb.db, "tasks"), { ...payload, created_at: new Date().toISOString() });
-      message("Task saved!", true); await load();
+      await handleSaveTaskForm(fb);
     }
     else if (f.id === "rewards-form") {
       const d = new FormData(f);
@@ -1386,6 +1677,22 @@ root.addEventListener("submit", async e => {
       await fb.setDoc(fb.doc(fb.db, "settings", "unity_placement_id"), { value: String(d.get("placement_id") || "") });
       await fb.setDoc(fb.doc(fb.db, "settings", "organization_core_id"), { value: String(d.get("organization_core_id") || "") });
       message("Unity Ads settings saved!", true); await load();
+    }
+    else if (f.id === "app-update-form") {
+      const d = new FormData(f);
+      const dlUrl = String(d.get("download_url") || "").trim();
+      const updPayload = {
+        latest_version_code: Math.max(1, Number(d.get("latest_version_code") || 1)),
+        latest_version_name: String(d.get("latest_version_name") || "1.0.0").trim(),
+        download_url: dlUrl,
+        release_notes: String(d.get("release_notes") || "").trim(),
+        force_update: d.has("force_update"),
+        updated_at: new Date().toISOString()
+      };
+      await fb.setDoc(fb.doc(fb.db, "settings", "app_update"), { value: updPayload }, { merge: true });
+      if (dlUrl) await fb.setDoc(fb.doc(fb.db, "settings", "apk_download_url"), { value: dlUrl }, { merge: true });
+      await logAudit(fb, "publish_app_update", "settings", "app_update", updPayload);
+      message("App update settings saved & live!", true); await load();
     }
   } catch (err) {
     message(err.message || "Submit failed.");
