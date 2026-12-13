@@ -3,23 +3,44 @@ const crypto = require("crypto");
 
 function getDb() {
   if (!admin.apps.length) {
-    let raw = (process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
-    if (!raw) {
-      throw new Error("FIREBASE_SERVICE_ACCOUNT env variable is missing");
+    const projectId = (process.env.FIREBASE_PROJECT_ID || "").trim();
+    const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || "").trim();
+    let privateKey = (process.env.FIREBASE_PRIVATE_KEY || "").trim();
+
+    if (projectId && clientEmail && privateKey) {
+      if (
+        (privateKey.startsWith('"') && privateKey.endsWith('"')) ||
+        (privateKey.startsWith("'") && privateKey.endsWith("'"))
+      ) {
+        privateKey = privateKey.slice(1, -1);
+      }
+      privateKey = privateKey.replace(/\\n/g, "\n");
+      admin.initializeApp({
+        credential: admin.credential.cert({
+          projectId,
+          clientEmail,
+          privateKey,
+        }),
+      });
+    } else {
+      let raw = (process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
+      if (!raw) {
+        throw new Error("Missing FIREBASE_PROJECT_ID / CLIENT_EMAIL / PRIVATE_KEY");
+      }
+      if (
+        (raw.startsWith("'") && raw.endsWith("'")) ||
+        (raw.startsWith('"') && raw.endsWith('"'))
+      ) {
+        raw = raw.slice(1, -1);
+      }
+      const serviceAccount = JSON.parse(raw);
+      if (serviceAccount.private_key) {
+        serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
+      }
+      admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount),
+      });
     }
-    if (
-      (raw.startsWith("'") && raw.endsWith("'")) ||
-      (raw.startsWith('"') && raw.endsWith('"'))
-    ) {
-      raw = raw.slice(1, -1);
-    }
-    const serviceAccount = JSON.parse(raw);
-    if (serviceAccount.private_key) {
-      serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
-    }
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
-    });
   }
   return admin.firestore();
 }
@@ -96,4 +117,4 @@ module.exports = async (req, res) => {
     return res.status(200).send("ERR: " + (err && err.message ? err.message : "UNKNOWN"));
   }
 };
-        
+          
