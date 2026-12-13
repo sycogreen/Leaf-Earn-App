@@ -1160,9 +1160,22 @@ function modalHtml(){
   }
   if(state.modal==="task"){
     const isVid=/video/i.test(String(m.category||""));
+    const reqSec=Math.max(0,Number(m.video_duration_seconds||0));
+    const rewardCoins=Math.max(0,Number(m.reward_coins||0));
+    const completedIds=Array.isArray(state.data?.rawUser?.completed_task_ids)?state.data.rawUser.completed_task_ids:[];
+    const alreadyClaimed=completedIds.includes(String(m.id));
+    const startedAt=Number(m.startedAt||0);
+    const elapsedSec=startedAt?Math.floor((Date.now()-startedAt)/1000):0;
+    const remSec=startedAt?Math.max(0,reqSec-elapsedSec):reqSec;
+    const readyToClaim=!alreadyClaimed && startedAt>0 && remSec===0 && rewardCoins>0;
     const bannerImg=m.thumbnail_url?`<div style="margin:10px 0;border-radius:14px;overflow:hidden;border:1px solid var(--border);${isVid?"aspect-ratio:3/2;width:100%":"aspect-ratio:1/1;width:180px;margin-inline:auto"}"><img src="${esc(m.thumbnail_url)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block"></div>`:"";
     const ctaText=isVid?"Watch Video ↗":m.category==="App Offers"?"Install / Open App ↗":m.category==="Survey Wall"?"Start Survey ↗":"Open Partner Website ↗";
-    return `<div class="modal-backdrop" data-action="dismiss-modal"><div class="modal"><div class="modal-head"><h3>${esc(m.title)}</h3><button class="close-btn" data-action="close-modal">×</button></div>${bannerImg}<p>${esc(m.description||"")}</p>${m.partner_name?`<p style="margin:6px 0;font-size:12px;color:var(--muted)"><b>${isVid?"Channel / Creator":"Partner"}:</b> ${esc(m.partner_name)}</p>`:""}${m.requirements?`<p style="margin:6px 0;font-size:12px;color:var(--muted)"><b>Steps:</b> ${esc(m.requirements)}</p>`:""}<p style="margin:10px 0">Reward: <b>${num(m.reward_coins)} coins</b>${isVid&&Number(m.video_duration_seconds)>0?` · Watch ${num(m.video_duration_seconds)}s`:""}</p>${m.external_url?'<a class="btn" href="'+esc(m.external_url)+'" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;margin-top:12px">'+ctaText+'</a>':""}</div></div>`;
+    const claimBtn=alreadyClaimed
+      ? `<button type="button" class="btn btn-line" disabled style="width:100%;margin-top:10px">✓ Reward Already Claimed</button>`
+      : rewardCoins>0
+        ? `<button type="button" id="task-claim-btn" class="btn ${readyToClaim?"":"btn-line"}" data-action="task-claim" data-id="${esc(m.id)}" ${readyToClaim?"":"disabled"} style="width:100%;margin-top:10px">${!startedAt?(isVid?"Watch Video First to Unlock Coins":"Complete Activity First to Unlock Coins"):remSec>0?`Watch / Complete (${remSec}s left)…`:`Collect +${num(rewardCoins)} Coins`}</button>`
+        : "";
+    return `<div class="modal-backdrop" data-action="dismiss-modal"><div class="modal"><div class="modal-head"><h3>${esc(m.title)}</h3><button class="close-btn" data-action="close-modal">×</button></div>${bannerImg}<p>${esc(m.description||"")}</p>${m.partner_name?`<p style="margin:6px 0;font-size:12px;color:var(--muted)"><b>${isVid?"Channel / Creator":"Partner"}:</b> ${esc(m.partner_name)}</p>`:""}${m.requirements?`<p style="margin:6px 0;font-size:12px;color:var(--muted)"><b>Steps:</b> ${esc(m.requirements)}</p>`:""}<p style="margin:10px 0">Reward: <b>${num(rewardCoins)} coins</b>${isVid&&reqSec>0?` · Watch ${num(reqSec)}s`:""}</p>${m.external_url?'<a class="btn" data-action="task-visit" data-id="'+esc(m.id)+'" href="'+esc(m.external_url)+'" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;margin-top:12px">'+ctaText+'</a>':""}${claimBtn}</div></div>`;
   }
   if(state.modal==="edit-profile"){
     const g=state.profile||{},p=g.profile||{},c=g.cosmetics||{},unlockedFrames=c.unlocked_frames||["bronze_basic"],unlockedThemes=c.unlocked_themes||["classic_white_lime"],unlockedAvatars=c.unlocked_avatars||["leaf_striker"];
@@ -1475,7 +1488,79 @@ root.addEventListener("click",async e=>{
   else if(a==="wallet-history-back"){state.view="wallet";render()}
   else if(a==="wallet-history-filter"){state.walletHistoryFilter=b.dataset.filter;render()}
   else if(a==="task-filter"){state.taskCategory=b.dataset.category||"";navTo("tasks")}
-  else if(a==="task-open"){const task=(state.data.tasks||[]).find(t=>String(t.id)===String(b.dataset.id));state.modal="task";state.modalData=task;render()}
+  else if(a==="task-open"){const task=(state.data.tasks||[]).find(t=>String(t.id)===String(b.dataset.id));state.modal="task";state.modalData={...task,startedAt:0};render()}
+  else if(a==="task-visit"){
+    if(!state.modalData)return;
+    if(!state.modalData.startedAt)state.modalData.startedAt=Date.now();
+    const reqSec=Math.max(0,Number(state.modalData.video_duration_seconds||0));
+    const rewardCoins=Math.max(0,Number(state.modalData.reward_coins||0));
+    if(window.__leafTaskTimer)clearInterval(window.__leafTaskTimer);
+    window.__leafTaskTimer=setInterval(()=>{
+      if(state.modal!=="task"||!state.modalData){clearInterval(window.__leafTaskTimer);window.__leafTaskTimer=null;return;}
+      const elapsed=Math.floor((Date.now()-Number(state.modalData.startedAt||0))/1000);
+      const rem=Math.max(0,reqSec-elapsed);
+      const btn=document.getElementById("task-claim-btn");
+      if(btn){
+        if(rem>0){
+          btn.disabled=true;
+          btn.classList.add("btn-line");
+          btn.textContent=`Watch / Complete (${rem}s left)…`;
+        }else{
+          btn.disabled=false;
+          btn.classList.remove("btn-line");
+          btn.textContent=`Collect +${num(rewardCoins)} Coins`;
+          clearInterval(window.__leafTaskTimer);
+          window.__leafTaskTimer=null;
+        }
+      }
+    },400);
+  }
+  else if(a==="task-claim"){
+    const task=state.modalData;
+    if(!task)return;
+    const reqSec=Math.max(0,Number(task.video_duration_seconds||0));
+    const rewardCoins=Math.max(0,Number(task.reward_coins||0));
+    const elapsed=task.startedAt?Math.floor((Date.now()-Number(task.startedAt))/1000):0;
+    if(!task.startedAt||elapsed<reqSec){toast(`Please watch/complete for ${Math.max(1,reqSec-elapsed)} more seconds.`);return;}
+    const completedIds=Array.isArray(state.data?.rawUser?.completed_task_ids)?state.data.rawUser.completed_task_ids:[];
+    if(completedIds.includes(String(task.id))){toast("Reward already claimed for this task.");return;}
+    b.disabled=true;b.textContent="Crediting…";
+    try{
+      const fb=await getFb(),uid=state.session.uid;
+      const nextCompleted=[...new Set([...completedIds,String(task.id)])];
+      await fb.updateDoc(fb.doc(fb.db,"users",uid),{
+        coins:fb.increment(rewardCoins),
+        lifetime_earned:fb.increment(rewardCoins),
+        xp:fb.increment(rewardCoins),
+        completed_task_ids:nextCompleted
+      });
+      await fb.addDoc(fb.collection(fb.db,"users",uid,"transactions"),{
+        title:`Task Completed: ${task.title||"Partner Task"}`,
+        activity_type:"task_reward",
+        amount:rewardCoins,
+        status:"completed",
+        reference:`task_${task.id}`,
+        created_at:new Date().toISOString()
+      });
+      await fb.addDoc(fb.collection(fb.db,"users",uid,"notifications"),{
+        title:`🎉 Task Reward Credited! (+${rewardCoins} Coins)`,
+        body:`+${rewardCoins} Gold Leaf Coins added for completing "${task.title||"Partner Task"}".`,
+        screen:"wallet-coins",
+        is_read:false,
+        created_at:new Date().toISOString()
+      }).catch(()=>{});
+      if(state.data?.rawUser)state.data.rawUser.completed_task_ids=nextCompleted;
+      state.data.wallet.balance=Number(state.data.wallet.balance||0)+rewardCoins;
+      state.data.wallet.lifetime_earned=Number(state.data.wallet.lifetime_earned||0)+rewardCoins;
+      state.modal="";state.modalData=null;
+      render();
+      toast(`+${rewardCoins} Coins credited!`);
+      refresh().catch(()=>{});
+    }catch(err){
+      toast(err?.message||"Could not claim task reward.");
+      if(b.isConnected){b.disabled=false;b.textContent=`Collect +${num(rewardCoins)} Coins`;}
+    }
+  }
   else if(a==="redeem"){const p=state.data.packages.find(x=>String(x.id)===String(b.dataset.id));state.modal="redeem";state.modalData={...p,payment_method:state.walletMethod||"google_play"};render()}
   else if(a==="confirm-redeem"){
     const pkg=state.modalData,upiId=document.getElementById("upi-id")?.value?.trim()||"";
