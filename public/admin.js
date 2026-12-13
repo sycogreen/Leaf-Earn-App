@@ -204,6 +204,10 @@ async function load() {
     const day = istDate.getUTCDay();
     const startUtcMs = Date.UTC(istDate.getUTCFullYear(), istDate.getUTCMonth(), istDate.getUTCDate() - day, 0, 0, 0) - (5.5 * 3600000);
     const endUtcMs = startUtcMs + (7 * 86400000) - 1000;
+    const prevStartUtcMs = startUtcMs - (7 * 86400000);
+    const prevEndUtcMs = startUtcMs - 1000;
+    const prevWeekKey = new Date(prevStartUtcMs + (5.5 * 3600000)).toISOString().slice(0, 10);
+
     const isEligibleWeekly = t => {
       const amt = Number(t.amount ?? t.coins ?? 0);
       if (!Number.isFinite(amt) || amt <= 0) return false;
@@ -215,25 +219,46 @@ async function load() {
       if (rawType === "admin_adjustment" || rawType.includes("admin")) return /referral/.test(text);
       return /(daily_checkin|check-in|checkin|spin|scratch|mystery|referral|telegram|offerwall|task|survey)/.test(text);
     };
+
+    const byEmailUsers = new Map();
+    users.forEach(u => {
+      const em = String(u.email || u.user_id).toLowerCase().trim();
+      const prev = byEmailUsers.get(em);
+      if (!prev || (prev.user_id.startsWith("migrated_") && !u.user_id.startsWith("migrated_"))) {
+        byEmailUsers.set(em, u);
+      }
+    });
+
     const weeklyScored = [];
-    await Promise.all(users.map(async u => {
-      const txSnap = await fb.getDocs(fb.query(fb.collection(fb.db, "users", u.user_id, "transactions"), fb.orderBy("created_at", "desc"))).catch(() => ({ docs: [] }));
+    const lastWeekQualifiedAll = [];
+    await Promise.all(Array.from(byEmailUsers.values()).map(async u => {
+      const txSnap = await fb.getDocs(fb.collection(fb.db, "users", u.user_id, "transactions")).catch(() => ({ docs: [] }));
       let wkCoins = 0;
+      let prevWkCoins = 0;
       txSnap.docs.forEach(td => {
         const t = td.data();
         const ts = t.created_at ? new Date(t.created_at).getTime() : 0;
-        if (ts >= startUtcMs && ts <= endUtcMs && isEligibleWeekly(t)) {
-          wkCoins += Number(t.amount ?? t.coins ?? 0);
+        if (isEligibleWeekly(t)) {
+          if (ts >= startUtcMs && ts <= endUtcMs) wkCoins += Number(t.amount ?? t.coins ?? 0);
+          if (ts >= prevStartUtcMs && ts <= prevEndUtcMs) prevWkCoins += Number(t.amount ?? t.coins ?? 0);
         }
       });
-      if (wkCoins > 0) {
+      if (wkCoins >= 100) {
         weeklyScored.push({
           username: u.username || u.name || u.email || u.user_id,
           user_id: u.user_id,
           coins: wkCoins
         });
       }
+      if (prevWkCoins >= 100) {
+        lastWeekQualifiedAll.push({
+          username: u.username || u.name || u.email || u.user_id,
+          user_id: u.user_id,
+          coins: prevWkCoins
+        });
+      }
     }));
+
     const rankPrize = (r, c) => Number(c || 0) < 100 ? 0 : (r === 1 ? 800 : r === 2 ? 600 : r === 3 ? 500 : (r === 4 || r === 5) ? 300 : (r === 6 || r === 7) ? 200 : (r >= 8 && r <= 10) ? 100 : 0);
     const standings = weeklyScored
       .sort((a, b) => b.coins - a.coins)
@@ -245,6 +270,19 @@ async function load() {
         coins: u.coins,
         prize: rankPrize(idx + 1, u.coins)
       }));
+
+    lastWeekQualifiedAll.sort((a, b) => b.coins - a.coins);
+    const lastWeekStandings = lastWeekQualifiedAll.slice(0, 10).map((u, idx) => ({
+      rank: idx + 1,
+      username: u.username,
+      user_id: u.user_id,
+      coins: u.coins,
+      prize: rankPrize(idx + 1, u.coins)
+    }));
+    const paidWeeks = settingsMap.distributed_contest_weeks && typeof settingsMap.distributed_contest_weeks === "object"
+      ? settingsMap.distributed_contest_weeks
+      : {};
+    const lastWeekAlreadyDistributed = !!paidWeeks[prevWeekKey];
 
     const totalCoinsHeld = users.reduce((s, u) => s + Number(u.coins || 0), 0);
     const totalLifetime = users.reduce((s, u) => s + Number(u.lifetime_earned || 0), 0);
@@ -264,7 +302,16 @@ async function load() {
       deletion_requests: deletionRequests,
       cpx_alerts: cpxAlerts.filter(a => !a.resolved),
       audit: auditLogs.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))),
-      contest: { week_start: new Date(startUtcMs).toISOString().slice(0, 10), ends_at: endUtcMs, contest_ended: Date.now() > endUtcMs, standings },
+      contest: {
+        week_start: new Date(startUtcMs).toISOString().slice(0, 10),
+        ends_at: endUtcMs,
+        contest_ended: Date.now() > endUtcMs,
+        standings,
+        last_week_key: prevWeekKey,
+        last_week_qualified_count: lastWeekQualifiedAll.length,
+        last_week_standings: lastWeekStandings,
+        last_week_distributed: lastWeekAlreadyDistributed
+      },
       cpx_surveys_enabled: settingsMap.cpx_surveys_enabled !== false,
       upi_payouts_enabled: settingsMap.upi_payouts_enabled !== false,
       app_tasks_enabled: settingsMap.app_tasks_enabled !== false,
@@ -879,10 +926,25 @@ function migrationPanel() {
 }
 
 function overview() {
-  const c = state.data.contest || {}, rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
-  const qualifiedWinners = (c.standings || []).filter(x => Number(x.prize || 0) > 0);
-  const contest = `<section class="panel contest-admin-panel"><div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h2>Weekly Contest · Top 10 Standings &amp; Prizes</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Min 100 weekly eligible coins)</p></div>${qualifiedWinners.length ? `<button type="button" class="btn btn-sm" data-admin="distribute-top10">Distribute Weekly Rewards (${qualifiedWinners.length})</button>` : ""}</div>${table(["Rank", "Participant", "Score", "Weekly Prize"], rows || '<tr><td colspan="4">No weekly eligible earnings recorded yet.</td></tr>')}</section>`;
-  return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${contest}${dataIntegrity()}`;
+  const c = state.data.contest || {};
+  const rows = (c.standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag approved">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
+  const contest = `<section class="panel contest-admin-panel"><div class="screen-title"><h2>Current Weekly Contest · Qualified Standings (100+ Coins)</h2><p>#1: 800 · #2: 600 · #3: 500 · #4–5: 300 · #6–7: 200 · #8–10: 100 coins (Only users with 100+ weekly eligible coins qualify)</p></div>${table(["Rank", "Participant", "Weekly Score", "Prize"], rows || '<tr><td colspan="4">No players have reached 100+ weekly eligible coins yet.</td></tr>')}</section>`;
+
+  const lwCount = Number(c.last_week_qualified_count || 0);
+  const lwDone = !!c.last_week_distributed;
+  const lwRows = (c.last_week_standings || []).map(x => `<tr><td><b>#${x.rank}</b></td><td>${esc(x.username)}</td><td>${num(x.coins)}</td><td><span class="tag ${lwDone ? "neutral" : "approved"}">🏆 +${num(x.prize)} coins</span></td></tr>`).join("");
+  const lastWeekSection = `<section class="panel" style="margin:14px 0;border:1.5px solid ${lwDone ? "#e5e7eb" : "#bbf7d0"}">
+    <div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+      <div>
+        <h2>Distribute Last Weekly Leaderboard Prize</h2>
+        <p style="margin:4px 0 0;font-weight:700;color:#15803d">${num(lwCount)} ${lwCount === 1 ? "participant" : "participants"} participated (qualified with 100+ coins · Week ${esc(c.last_week_key || "")})</p>
+      </div>
+      <button type="button" class="btn btn-sm ${lwDone || lwCount === 0 ? "btn-line" : ""}" data-admin="distribute-top10" ${lwDone || lwCount === 0 ? "disabled" : ""}>${lwDone ? "✓ Prizes Distributed (Locked)" : lwCount === 0 ? "No Eligible Participants" : `Distribute Prize (${Math.min(10, lwCount)} Winners)`}</button>
+    </div>
+    ${table(["Rank", "Qualified Participant", "Last Week Score", "Reward"], lwRows || '<tr><td colspan="4">0 participants qualified (100+ coins) in last week’s leaderboard.</td></tr>')}
+  </section>`;
+
+  return `<div class="screen-title"><h1>Overview</h1><p>Key account, activity and withdrawal metrics at a glance.</p></div>${stats()}${contest}${lastWeekSection}${dataIntegrity()}`;
 }
 
 function tasksV2() {
@@ -1264,12 +1326,21 @@ root.addEventListener("click", async e => {
   try {
     if (a === "export-full-backup") { exportFullBackupJson(); }
     else if (a === "distribute-top10") {
-      const winners = (state.data.contest?.standings || []).filter(w => Number(w.prize || 0) > 0 && w.user_id);
-      if (!winners.length) { message("No qualified players (100+ weekly coins) to reward yet."); return; }
-      const weekKey = state.data.contest?.week_start || new Date().toISOString().slice(0, 10);
-      if (!confirm(`Credit weekly prizes to ${winners.length} qualified winner(s) for week ${weekKey} now?`)) return;
+      const c = state.data.contest || {};
+      const weekKey = c.last_week_key;
+      if (!weekKey || c.last_week_distributed) { message("Last weekly leaderboard prizes are already distributed."); return; }
+      const winners = (c.last_week_standings || []).filter(w => Number(w.prize || 0) > 0 && w.user_id);
+      if (!winners.length) { message("No qualified participants (100+ coins) in last week's leaderboard."); return; }
+      if (!confirm(`Distribute last weekly leaderboard prizes to ${winners.length} qualified winner(s) for week ${weekKey}? This action locks the button permanently for this week.`)) return;
       b.disabled = true;
       b.textContent = "Distributing…";
+      const freshSet = await fb.getDoc(fb.doc(fb.db, "settings", "distributed_contest_weeks")).catch(() => null);
+      const existingMap = (freshSet && freshSet.exists() && freshSet.data()?.value) ? freshSet.data().value : {};
+      if (existingMap[weekKey]) {
+        message("Already distributed for this week!", true);
+        await load();
+        return;
+      }
       for (const w of winners) {
         await fb.updateDoc(fb.doc(fb.db, "users", w.user_id), {
           coins: fb.increment(w.prize),
@@ -1285,11 +1356,16 @@ root.addEventListener("click", async e => {
           reference: `contest_${weekKey}_rank_${w.rank}`,
           created_at: new Date().toISOString()
         });
-        await notifyUser(fb, w.user_id, `🏆 Weekly Contest Prize Won! (+${w.prize} Coins)`, `You finished #${w.rank} in the weekly leaderboard and earned ${w.prize} Gold Leaf Coins!`, "leaderboard");
+        await notifyUser(fb, w.user_id, `🏆 Weekly Contest Prize Won! (+${w.prize} Coins)`, `You finished #${w.rank} in last week's leaderboard and earned ${w.prize} Gold Leaf Coins!`, "leaderboard");
       }
-      await fb.setDoc(fb.doc(fb.db, "settings", "last_weekly_payout"), { value: { week_start: weekKey, paid_at: new Date().toISOString(), winners_count: winners.length } }, { merge: true });
-      await logAudit(fb, "distribute_top10_prizes", "contest", weekKey, { count: winners.length });
-      message(`Distributed weekly rewards to ${winners.length} winner(s)!`, true);
+      await fb.setDoc(fb.doc(fb.db, "settings", "distributed_contest_weeks"), {
+        value: {
+          ...existingMap,
+          [weekKey]: { distributed_at: new Date().toISOString(), winners_count: winners.length, participants_count: Number(c.last_week_qualified_count || winners.length) }
+        }
+      }, { merge: true });
+      await logAudit(fb, "distribute_last_weekly_prize", "contest", weekKey, { winners: winners.length, qualified: c.last_week_qualified_count });
+      message(`Distributed prizes to ${winners.length} winner(s) & locked button!`, true);
       await load();
     }
     else if (a === "delete-user") {
@@ -1531,11 +1607,17 @@ root.addEventListener("submit", async e => {
       try {
         const d = new FormData(f), id = String(d.get("id") || "").trim();
         const thumb = String(d.get("thumbnail_url") || "").trim();
-        if (thumb.length > 850000) { message("Task image is too large. Please upload a smaller image."); return; }
+        if (thumb.length > 900000) { message("Task image is too large. Please upload a smaller image."); return; }
         const cat = String(d.get("category") || "YouTube / Video Watch").trim();
         const isVid = /video/i.test(cat);
+        const titleVal = String(d.get("title") || "").trim();
+        const descVal = String(d.get("description") || "").trim();
+        if (!titleVal) { message("Enter a task title."); return; }
+        if (!descVal) { message("Enter task description / instructions."); return; }
+        const taskDocId = id || ("task_" + Date.now());
         const payload = {
-          title: String(d.get("title") || "").trim(),
+          id: taskDocId,
+          title: titleVal,
           category: cat,
           partner_name: String(d.get("partner_name") || "").trim(),
           image_ratio: isVid ? "3:2" : "2:2",
@@ -1543,17 +1625,16 @@ root.addEventListener("submit", async e => {
           video_duration_seconds: isVid ? Number(d.get("video_duration_seconds") || 0) : 0,
           thumbnail_url: thumb,
           external_url: String(d.get("external_url") || "").trim(),
-          description: String(d.get("description") || "").trim(),
+          description: descVal,
           requirements: String(d.get("requirements") || "").trim(),
-          active: d.has("active")
+          active: d.has("active"),
+          deleted_at: null
         };
-        if (!payload.title) { message("Enter a task title."); return; }
-        if (!payload.description) { message("Enter task description / instructions."); return; }
         if (id) {
-          await fb.updateDoc(fb.doc(fb.db, "tasks", id), payload);
+          await fb.setDoc(fb.doc(fb.db, "tasks", taskDocId), payload, { merge: true });
           message("Task updated!", true);
         } else {
-          await fb.addDoc(fb.collection(fb.db, "tasks"), { ...payload, created_at: new Date().toISOString() });
+          await fb.setDoc(fb.doc(fb.db, "tasks", taskDocId), { ...payload, created_at: new Date().toISOString() });
           message("Task created & saved!", true);
         }
         f.reset();
@@ -1561,6 +1642,8 @@ root.addEventListener("submit", async e => {
         const prevBox = document.getElementById("task-image-preview");
         if (prevBox) prevBox.innerHTML = "";
         await load();
+      } catch (taskErr) {
+        message("Task save error: " + (taskErr?.message || "Failed"));
       } finally {
         if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "Create task"; }
       }
