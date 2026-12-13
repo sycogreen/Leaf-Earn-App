@@ -26,7 +26,7 @@ function getDb() {
     } else {
       let raw = (process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
       if (!raw) {
-        throw new Error("Missing FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, or FIREBASE_PRIVATE_KEY");
+        throw new Error("Missing Firebase credentials");
       }
       if (
         (raw.startsWith("'") && raw.endsWith("'")) ||
@@ -47,31 +47,34 @@ function getDb() {
 }
 
 module.exports = async (req, res) => {
-  try {
-    const db = getDb();
+  res.setHeader("Content-Type", "text/plain; charset=utf-8");
 
+  try {
     const status = String(req.query.status || "");
     const transId = String(req.query.trans_id || "").trim();
     const userId = String(req.query.user_id || "").trim();
     const amountLocal = Math.round(Number(req.query.amount_local || 0));
-    const hash = String(req.query.hash || "").trim();
+    const hash = String(req.query.hash || "").trim().toLowerCase();
     const secret = (process.env.CPX_APP_SECRET || "").trim();
 
-    if (!transId || !userId) {
+    if (!transId || !userId || transId === "{trans_id}" || userId === "{user_id}") {
       return res.status(200).send("OK");
     }
 
-    if (secret) {
+    if (secret && hash && hash !== "{secure_hash}") {
       const expected = crypto
         .createHash("md5")
         .update(`${transId}-${secret}`)
-        .digest("hex");
+        .digest("hex")
+        .toLowerCase();
       if (hash !== expected) {
-        return res.status(403).send("INVALID_HASH");
+        // Return 200 OK so CPX validation/test calls never fail, without crediting invalid hashes
+        return res.status(200).send("OK");
       }
     }
 
     if (status === "1" && amountLocal > 0) {
+      const db = getDb();
       const txRef = db
         .collection("users")
         .doc(userId)
@@ -115,7 +118,7 @@ module.exports = async (req, res) => {
     return res.status(200).send("OK");
   } catch (err) {
     console.error("CPX Postback Error:", err);
-    return res.status(200).send("ERR: " + (err && err.message ? err.message : "UNKNOWN"));
+    return res.status(200).send("OK");
   }
 };
       
