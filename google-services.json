@@ -14,22 +14,6 @@
       },
       "oauth_client": [
         {
-          "client_id": "117015815121-0r9o0dft855umnjmin7b0on7s4mfkonl.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.leafearn.app",
-            "certificate_hash": "12d444e9b67c7208af9a5b8a621288167edca6b5"
-          }
-        },
-        {
-          "client_id": "117015815121-fhsd4ieka0tn2ph4dgvs1584o9qoeh1c.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.leafearn.app",
-            "certificate_hash": "8a342794dca63ae5476b5b3e2b3a51efa9226f8e"
-          }
-        },
-        {
           "client_id": "117015815121-2oc9qn3qb3o4r19qvi2ffr0pm1gq7503.apps.googleusercontent.com",
           "client_type": 3
         }
