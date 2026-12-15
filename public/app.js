@@ -314,13 +314,20 @@ async function loadFromFirestore(uid){
   const checkins=chkSnap.docs.map(d=>({id:d.id,...d.data()}));
   if(checkins.length>0){
     const distinctDates=[...new Set(checkins.map(c=>String(c.checkin_date||"")).filter(Boolean))];
-    fb.getDocs(fb.query(fb.collection(fb.db,"referrals"),fb.where("referred_uid","==",uid))).then(rs=>{
+    const myEmail=String(u.email||"").toLowerCase().trim();
+    const myHandle=String(u.username||"").toLowerCase().trim();
+    fb.getDocs(fb.collection(fb.db,"referrals")).then(rs=>{
       rs.docs.forEach(rd=>{
         const rdata=rd.data()||{};
+        const refUid=String(rdata.referred_uid||"").trim();
+        const refEmail=String(rdata.referred_email||"").toLowerCase().trim();
+        const refHandle=String(rdata.referred_username||"").toLowerCase().trim();
+        const isMatch=refUid===uid||(myEmail&&(refEmail===myEmail||refHandle===myEmail))||(myHandle&&(refHandle===myHandle||refHandle===myHandle.replace(/^@/,"")));
+        if(!isMatch)return;
         const mergedDates=[...new Set([...(Array.isArray(rdata.checkin_dates)?rdata.checkin_dates:[]),...distinctDates])];
-        const targetDays=Math.min(3,mergedDates.length);
-        if(targetDays>Number(rdata.checkin_days||0)){
-          fb.updateDoc(fb.doc(fb.db,"referrals",rd.id),{checkin_dates:mergedDates,checkin_days:targetDays}).catch(()=>{});
+        const targetDays=Math.min(3,Math.max(mergedDates.length,Number(rdata.checkin_days||0)));
+        if(targetDays>Number(rdata.checkin_days||0)||refUid!==uid){
+          fb.updateDoc(fb.doc(fb.db,"referrals",rd.id),{referred_uid:uid,checkin_dates:mergedDates,checkin_days:targetDays}).catch(()=>{});
         }
       });
     }).catch(()=>{});
@@ -497,22 +504,47 @@ async function postAction(action,extra={}){
       await recordTx(`Daily Check-in (Day ${nextStreak})`,reward);
       try{
         const allRefs=await fb.getDocs(fb.collection(fb.db,"referrals"));
-        const myEmail=String(state.data?.user?.email||"").toLowerCase();
+        const myEmail=String(state.data?.user?.email||"").toLowerCase().trim();
+        const myHandle=String(state.profile?.profile?.username||state.data?.rawUser?.username||"").toLowerCase().trim();
+        const myMigUid=state.data?.rawUser?.migrated_from_doc?String(state.data.rawUser.migrated_from_doc).replace(/^migrated_/,""):"";
+        let matchedAny=false;
         for(const rd of allRefs.docs){
           const rdata=rd.data()||{};
-          const matchesUid=String(rdata.referred_uid||"")===uid;
-          const matchesEmail=myEmail&&String(rdata.referred_email||"").toLowerCase()===myEmail;
-          if(matchesUid||matchesEmail){
+          const refUid=String(rdata.referred_uid||"").trim();
+          const refEmail=String(rdata.referred_email||"").toLowerCase().trim();
+          const refHandle=String(rdata.referred_username||"").toLowerCase().trim();
+          const matchesUid=refUid===uid||(myMigUid&&refUid===myMigUid);
+          const matchesEmail=myEmail&&(refEmail===myEmail||refHandle===myEmail);
+          const matchesHandle=myHandle&&(refHandle===myHandle||refHandle===myHandle.replace(/^@/,""));
+          if(matchesUid||matchesEmail||matchesHandle){
+            matchedAny=true;
             const prevDates=Array.isArray(rdata.checkin_dates)?rdata.checkin_dates:[];
             const nextDates=prevDates.includes(todayStr)?prevDates:[...prevDates,todayStr];
             const newCount=Math.min(3,Math.max(nextDates.length,Number(rdata.checkin_days||0)+(prevDates.includes(todayStr)?0:1)));
             await fb.updateDoc(fb.doc(fb.db,"referrals",rd.id),{
               referred_uid:uid,
+              referred_email:rdata.referred_email||myEmail||"",
               checkin_dates:nextDates,
               checkin_days:newCount,
               last_checkin_date:todayStr
             });
           }
+        }
+        // Fallback: if user has referred_by set on their user doc, ensure a referrals doc exists & increments checkin_days
+        const referredBy=state.data?.rawUser?.referred_by;
+        if(!matchedAny&&referredBy){
+          const prevDates=[todayStr];
+          await fb.addDoc(fb.collection(fb.db,"referrals"),{
+            referrer_uid:String(referredBy),
+            referred_uid:uid,
+            referred_email:myEmail||"",
+            referred_username:myHandle||state.data?.user?.name||"Leaf User",
+            checkin_dates:prevDates,
+            checkin_days:1,
+            last_checkin_date:todayStr,
+            status:"pending",
+            created_at:new Date().toISOString()
+          });
         }
       }catch(e){}
       state.data.current_streak=nextStreak;
