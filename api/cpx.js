@@ -51,6 +51,7 @@ module.exports = async (req, res) => {
 
   try {
     const status = String(req.query.status || "").trim();
+    const type = String(req.query.type || "").trim().toLowerCase();
     const transId = String(req.query.trans_id || "").trim();
     const userId = String(req.query.user_id || "").trim();
     const amountLocal = Math.round(Number(req.query.amount_local || 0));
@@ -82,12 +83,20 @@ module.exports = async (req, res) => {
     const db = getDb();
     const userRef = db.collection("users").doc(userId);
     const txRef = userRef.collection("transactions").doc(`cpx_${transId}`);
+    const isScreenOut = type === "return_out" || type === "screenout";
 
-    if (status === "1" && amountLocal > 0) {
+    if ((status === "1" || isScreenOut) && status !== "2" && amountLocal > 0) {
       const [existing, userSnap] = await Promise.all([txRef.get(), userRef.get()]);
       if (existing.exists || !userSnap.exists) {
         return res.status(200).send("OK");
       }
+
+      const txTitle = isScreenOut
+        ? "CPX Survey Screen-out Bonus"
+        : "CPX Research Survey Reward";
+      const notifTitle = isScreenOut
+        ? `📊 Screen-out Bonus Credited! (+${amountLocal} Coins)`
+        : `📊 Survey Reward Credited! (+${amountLocal} Coins)`;
 
       const batch = db.batch();
       batch.update(userRef, {
@@ -96,15 +105,15 @@ module.exports = async (req, res) => {
         xp: admin.firestore.FieldValue.increment(amountLocal),
       });
       batch.set(txRef, {
-        title: "CPX Research Survey Reward",
-        activity_type: "survey",
+        title: txTitle,
+        activity_type: isScreenOut ? "survey_screenout" : "survey",
         amount: amountLocal,
         status: "completed",
         reference: transId,
         created_at: new Date().toISOString(),
       });
       batch.set(userRef.collection("notifications").doc(), {
-        title: `📊 Survey Reward Credited! (+${amountLocal} Coins)`,
+        title: notifTitle,
         body: `${amountLocal} Gold Leaf Coins from CPX Research have been added to your wallet.`,
         screen: "wallet-coins",
         is_read: false,
@@ -144,4 +153,4 @@ module.exports = async (req, res) => {
     return res.status(200).send("OK");
   }
 };
-          
+                                  
