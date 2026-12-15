@@ -50,44 +50,42 @@ module.exports = async (req, res) => {
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
 
   try {
-    const status = String(req.query.status || "");
+    const status = String(req.query.status || "").trim();
     const transId = String(req.query.trans_id || "").trim();
     const userId = String(req.query.user_id || "").trim();
     const amountLocal = Math.round(Number(req.query.amount_local || 0));
     const hash = String(req.query.hash || "").trim().toLowerCase();
     const secret = (process.env.CPX_APP_SECRET || "").trim();
 
-    if (!transId || !userId || transId === "{trans_id}" || userId === "{user_id}") {
+    if (
+      !transId ||
+      !userId ||
+      transId === "{trans_id}" ||
+      userId === "{user_id}" ||
+      hash === "{secure_hash}"
+    ) {
       return res.status(200).send("OK");
     }
 
-    if (secret && hash && hash !== "{secure_hash}") {
+    if (secret) {
       const expected = crypto
         .createHash("md5")
         .update(`${transId}-${secret}`)
         .digest("hex")
         .toLowerCase();
-      if (hash !== expected) {
-        // Return 200 OK so CPX validation/test calls never fail, without crediting invalid hashes
+      if (!hash || hash !== expected) {
+        console.warn("CPX Postback Hash Mismatch:", { transId, userId });
         return res.status(200).send("OK");
       }
     }
 
-    if (status === "1" && amountLocal > 0) {
-      const db = getDb();
-      const txRef = db
-        .collection("users")
-        .doc(userId)
-        .collection("transactions")
-        .doc(`cpx_${transId}`);
-      const existing = await txRef.get();
-      if (existing.exists) {
-        return res.status(200).send("OK");
-      }
+    const db = getDb();
+    const userRef = db.collection("users").doc(userId);
+    const txRef = userRef.collection("transactions").doc(`cpx_${transId}`);
 
-      const userRef = db.collection("users").doc(userId);
-      const userSnap = await userRef.get();
-      if (!userSnap.exists) {
+    if (status === "1" && amountLocal > 0) {
+      const [existing, userSnap] = await Promise.all([txRef.get(), userRef.get()]);
+      if (existing.exists || !userSnap.exists) {
         return res.status(200).send("OK");
       }
 
@@ -105,7 +103,7 @@ module.exports = async (req, res) => {
         reference: transId,
         created_at: new Date().toISOString(),
       });
-      batch.set(db.collection("users").doc(userId).collection("notifications").doc(), {
+      batch.set(userRef.collection("notifications").doc(), {
         title: `📊 Survey Reward Credited! (+${amountLocal} Coins)`,
         body: `${amountLocal} Gold Leaf Coins from CPX Research have been added to your wallet.`,
         screen: "wallet-coins",
@@ -113,6 +111,31 @@ module.exports = async (req, res) => {
         created_at: new Date().toISOString(),
       });
       await batch.commit();
+    } else if (status === "2") {
+      const revRef = userRef.collection("transactions").doc(`cpx_rev_${transId}`);
+      const [existingTx, existingRev, userSnap] = await Promise.all([
+        txRef.get(),
+        revRef.get(),
+        userRef.get(),
+      ]);
+      if (existingTx.exists && !existingRev.exists && userSnap.exists) {
+        const creditedAmt = Math.abs(Number(existingTx.data()?.amount || amountLocal || 0));
+        if (creditedAmt > 0) {
+          const batch = db.batch();
+          batch.update(userRef, {
+            coins: admin.firestore.FieldValue.increment(-creditedAmt),
+          });
+          batch.set(revRef, {
+            title: "CPX Survey Reversal",
+            activity_type: "survey_reversal",
+            amount: -creditedAmt,
+            status: "reversed",
+            reference: transId,
+            created_at: new Date().toISOString(),
+          });
+          await batch.commit();
+        }
+      }
     }
 
     return res.status(200).send("OK");
@@ -121,4 +144,4 @@ module.exports = async (req, res) => {
     return res.status(200).send("OK");
   }
 };
-      
+          
