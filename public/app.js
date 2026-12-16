@@ -963,14 +963,18 @@ async function loadLeaderboard(){
     }));
 
     scored.sort((a,b)=>b.weekly_coins-a.weekly_coins);
-    const entries=scored.slice(0,10).map((item,idx)=>({...item,rank:idx+1}));
-    const me=entries.find(x=>x.is_me);
+    const rankedAll=scored.map((item,idx)=>({...item,rank:idx+1}));
+    const entries=rankedAll.slice(0,10);
+    const me=rankedAll.find(x=>x.is_me);
+    const myRankNum=me?.rank||0;
+    const myQualifiedOutsideTop10=myWeeklyCoins>=100&&myRankNum>10?me:null;
     state.leader={
       ends_at:new Date(endMs).toISOString(),
       total:scored.length,
       entries,
-      rank:me?.rank||0,
-      own_weekly_coins:myWeeklyCoins
+      rank:myRankNum,
+      own_weekly_coins:myWeeklyCoins,
+      outside_top10_entry:myQualifiedOutsideTop10
     };
     if(state.view==="leaderboard"){
       render();
@@ -1009,11 +1013,27 @@ function renderLeaderboard(){
     return '<button type="button" class="leaderboard-rank-row" data-action="open-public-profile" data-user-id="'+esc(u.profile_user_id||"")+'" data-username="'+esc(u.profile_username||"")+'"><span class="rank-number">#'+u.rank+'</span>'+AvatarWithFrame(u,42)+'<span class="rank-player"><strong class="name-style-'+esc(u.name_style_id)+'">'+esc(u.display_name)+(u.is_me?' <i>You</i>':'')+'</strong><small>'+esc(u.profile_username)+' · '+(u.creator_badge?'<span class="creator-inline-tag">Verified Creator</span>':esc(tierTitles[u.tier]||tierTitles.bronze))+'</small></span><span class="rank-score"><b><img src="/assets/leaf-coin.webp" width="17" height="17">'+num(u.weekly_coins)+'</b>'+(rp?'<small style="display:block;color:#15803d;font-weight:800">🏆 +'+rp+'</small>':'')+'</span></button>';
   };
   const myRank=Number(l.rank||0),myCoins=Number(l.own_weekly_coins||0);
+  const outsideEntry=l.outside_top10_entry||(myCoins>=100&&myRank>10?{
+    profile_user_id:state.session?.uid||"",
+    display_name:state.profile?.profile?.display_name||state.data?.user?.name||"You",
+    profile_username:state.profile?.profile?.username||"@leaf_user",
+    weekly_coins:myCoins,
+    qualified:true,
+    avatar_id:state.profile?.profile?.avatar_id||"leaf_striker",
+    frame_class:state.profile?.profile?.current_tier||"bronze",
+    tier:state.profile?.profile?.current_tier||"bronze",
+    name_style_id:state.profile?.profile?.name_style_id||"classic_forest",
+    creator_badge:!!state.profile?.profile?.creator_badge,
+    rank:myRank,
+    is_me:true
+  }:null);
+  const outsideCard=outsideEntry?'<section class="panel" style="margin:12px 0;padding:12px 14px;border:1.5px solid var(--theme-primary,#15803d);background:var(--theme-tint,#f0fdf4);border-radius:16px"><div class="eyebrow" style="margin-bottom:6px">YOUR QUALIFIED POSITION (OUTSIDE TOP 10)</div>'+renderRow(outsideEntry)+'</section>':"";
   const footer=myCoins>=100&&myRank>0?'Your current rank: <b>#'+myRank+'</b>':'Your weekly coins: <b>'+num(myCoins)+' / 100</b> to qualify';
   return '<main class="leaderboard-screen">'+screenTitle("Weekly Leaderboard","Climb the ranks. Earn your place.")+
   '<section class="leaderboard-podium-card"><div class="podium-card-top"><span class="podium-live-pill"><i></i> WEEKLY LIVE</span><span class="podium-countdown">Time remaining: <b id="contest-countdown">'+clock+'</b></span><button type="button" class="podium-prizes-link" data-action="contest-prizes">View All Prizes (#1–#10) ↗</button></div><div class="podium-heading"><span>THIS WEEK’S TOP PLAYERS</span><h2>Champions Circle</h2></div><div class="podium-stage">'+podiumSlot(podiumEntries[1],2)+podiumSlot(podiumEntries[0],1)+podiumSlot(podiumEntries[2],3)+'</div></section>'+
   '<section class="leaderboard-standings-card"><div class="leaderboard-list-head"><div><span class="eyebrow">THE CHASE</span><h2>Weekly Standings</h2></div><span>'+num(l.total||0)+' players</span></div><div class="leaderboard-list-sub">Ranks #4–#10 · Updated from qualified weekly scores (100+ coins)</div>'+
   (listEntries.map(renderRow).join("")||'<div class="leaderboard-empty"><span>🌱</span><b>The next spots are waiting</b><small>Earn 100 Gold Leaf Coins this week to qualify and join the standings.</small></div>')+'</section>'+
+  outsideCard+
   '<div class="leaderboard-progress-bar"><span><img src="/assets/leaf-coin.webp" width="20" height="20"></span><span>'+footer+'</span><small>'+(myCoins>=100&&myRank>0?"IN THE RACE":"AUTO-ENTRY AT 100")+'</small></div></main>';
 }
 
@@ -1508,7 +1528,7 @@ root.addEventListener("click",async e=>{
   else if(a==="delete-account"){state.modal="delete";render()}
   else if(a==="checkin-history-open"){state.modal="checkin-history";render()}
   else if(a==="contest-prizes"){state.modal="contest-prizes";render()}
-  else if(a==="cooldown-continue"||a==="close-modal"){state.modal="";state.modalData=null;render();if(state.view==="scratch")initScratchCanvas()}
+  else if(a==="cooldown-continue"||a==="close-modal"){if(state.modal==="app-update"&&state.modalData?.latest_version_code){try{sessionStorage.setItem("leaf_dismissed_update_v",String(state.modalData.latest_version_code))}catch(err){}}state.modal="";state.modalData=null;render();if(state.view==="scratch")initScratchCanvas()}
   else if(a==="dismiss-modal"&&e.target===b){state.modal="";state.modalData=null;render()}
   else if(a==="claim-daily")showRewardAdGate("claim_daily");
   else if(a==="spin")showRewardAdGate("spin");
@@ -1837,10 +1857,10 @@ async function boot(){
       history.replaceState({leafEarn:true,leafIndex:0,view:"home",tab:"home"},"",location.pathname+location.search+"#home");
       const CURRENT_APP_VERSION_CODE=1;
       const upd=payload.settings?.app_update;
-      if(upd&&Number(upd.latest_version_code||1)>CURRENT_APP_VERSION_CODE){
+      const latestCode=Number(upd?.latest_version_code||0);
+      if(upd&&latestCode>CURRENT_APP_VERSION_CODE){
         const dismissedVer=sessionStorage.getItem("leaf_dismissed_update_v");
-        if(upd.force_update||dismissedVer!==String(upd.latest_version_code)){
-          sessionStorage.setItem("leaf_dismissed_update_v",String(upd.latest_version_code));
+        if(upd.force_update||dismissedVer!==String(latestCode)){
           state.modal="app-update";
           state.modalData=upd;
         }
