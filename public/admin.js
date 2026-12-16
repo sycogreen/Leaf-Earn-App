@@ -214,6 +214,7 @@ async function load() {
       const rawType = String(t.activity_type || t.title || "").toLowerCase().trim();
       const ref = String(t.reference || "").toLowerCase().trim();
       const text = rawType + " " + ref;
+      if (/referral/.test(text)) return true;
       if (/contest|prize|achievement|milestone|promo|refund/.test(text)) return false;
       if (rawType === "signup_bonus") return false;
       if (rawType === "admin_adjustment" || rawType.includes("admin")) return /referral/.test(text);

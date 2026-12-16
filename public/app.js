@@ -540,6 +540,7 @@ async function postAction(action,extra={}){
         });
         const distinctDates=[...dateSet];
         const myEmail=String(state.data?.user?.email||state.session?.email||"").toLowerCase().trim();
+        const myName=String(state.data?.user?.name||state.data?.rawUser?.name||"").toLowerCase().trim();
         const myHandle=String(state.profile?.profile?.username||state.data?.rawUser?.username||"").toLowerCase().trim().replace(/^@/,"");
         const myMigUid=state.data?.rawUser?.migrated_from_doc?String(state.data.rawUser.migrated_from_doc).replace(/^migrated_/,""):"";
         let matchedAny=false;
@@ -548,14 +549,16 @@ async function postAction(action,extra={}){
           const refUid=String(rdata.referred_uid||rdata.referred_user_id||rdata.uid||"").trim();
           const refEmail=String(rdata.referred_email||rdata.email||"").toLowerCase().trim();
           const refHandle=String(rdata.referred_username||rdata.username||"").toLowerCase().trim().replace(/^@/,"");
+          const refName=String(rdata.referred_name||"").toLowerCase().trim();
           const matchesUid=refUid===uid||(myMigUid&&refUid===myMigUid);
           const matchesEmail=myEmail&&(refEmail===myEmail||refHandle===myEmail);
-          const matchesHandle=myHandle&&(refHandle===myHandle);
+          const matchesHandle=(myHandle&&refHandle===myHandle)||(myName&&refHandle===myName)||(myName&&refName===myName);
           if(matchesUid||matchesEmail||matchesHandle){
             matchedAny=true;
             const prevDates=Array.isArray(rdata.checkin_dates)?rdata.checkin_dates:[];
             const nextDates=[...new Set([...prevDates,...distinctDates])];
-            const newCount=Math.min(3,Math.max(nextDates.length,Number(rdata.checkin_days||0)));
+            const prevDays=Number(rdata.checkin_days||0);
+            const newCount=Math.min(3,Math.max(nextDates.length,prevDays+(prevDates.includes(todayStr)?0:1)));
             await fb.updateDoc(fb.doc(fb.db,"referrals",rd.id),{
               referred_uid:uid,
               referred_email:rdata.referred_email||myEmail||"",
@@ -565,7 +568,6 @@ async function postAction(action,extra={}){
             });
           }
         }
-        // Fallback: if user has referred_by set on their user doc, ensure a referrals doc exists & increments checkin_days
         const referredBy=state.data?.rawUser?.referred_by;
         if(!matchedAny&&referredBy){
           const newCount=Math.min(3,distinctDates.length);
@@ -902,6 +904,7 @@ function isEligibleWeeklyTx(t){
   const rawType=String(t.activity_type||t.title||"").toLowerCase().trim();
   const ref=String(t.reference||"").toLowerCase().trim();
   const text=(rawType+" "+ref);
+  if(/referral/.test(text))return true;
   if(/contest|prize|achievement|milestone|promo|refund/.test(text))return false;
   if(rawType==="signup_bonus")return false;
   if(rawType==="admin_adjustment"||rawType.includes("admin"))return /referral/.test(text);
