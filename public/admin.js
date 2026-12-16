@@ -1110,7 +1110,7 @@ function referralTracking() {
       <div><small style="font-size:10px;font-weight:800;letter-spacing:1px;color:var(--muted)">ADMIN ACTION</small><div style="margin-top:4px">${isReady ? `<button class="btn btn-sm" data-admin="referral-credit" data-id="${esc(r.id)}" data-referrer="${esc(r.referrer_uid)}">Credit 200 Coins</button>` : credited ? '<b style="color:#16803d">Transaction recorded</b>' : '<span style="color:var(--muted)">Waiting for 3/3</span>'}</div></div>
     </article>`;
   }).join("");
-  return `<div class="screen-title"><h1>Referral Tracking</h1><p>Live progress from distinct daily check-ins. Referrer reward: 200 coins after 3/3.</p></div>
+  return `<div class="screen-title" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px"><div><h1>Referral Tracking</h1><p>Live progress from distinct daily check-ins. Referrer reward: 200 coins after 3/3.</p></div><button type="button" class="btn btn-sm" data-admin="sync-all-referrals">Sync All Check-ins</button></div>
   <div class="stats-grid">
     <div class="stat-card"><small>Total referrals</small><strong>${num(all.length)}</strong></div>
     <div class="stat-card"><small>Ready for manual credit</small><strong>${num(ready)}</strong></div>
@@ -1456,6 +1456,60 @@ root.addEventListener("click", async e => {
       message("Promo updated!", true); await load();
     }
     else if (a === "promo-delete") { await fb.updateDoc(fb.doc(fb.db, "promo_codes", b.dataset.id), { active: false }); message("Promo deactivated.", true); await load(); }
+    else if (a === "sync-all-referrals") {
+      b.disabled = true;
+      b.textContent = "Syncing…";
+      const allRefs = state.data.referrals || [];
+      const allUsers = state.data.users || [];
+      let updatedCount = 0;
+      for (const r of allRefs) {
+        const refUidRaw = String(r.referred_uid || r.referred_user_id || r.uid || "").trim();
+        const refEmailRaw = String(r.referred_email || r.email || "").toLowerCase().trim();
+        const refHandleRaw = String(r.referred_username || r.username || "").toLowerCase().trim().replace(/^@+/, "");
+        const matchedUser = allUsers.find(u =>
+          (refUidRaw && u.user_id === refUidRaw) ||
+          (refEmailRaw && String(u.email || "").toLowerCase().trim() === refEmailRaw) ||
+          (refHandleRaw && String(u.username || "").toLowerCase().trim().replace(/^@+/, "") === refHandleRaw)
+        );
+        const targetUid = matchedUser ? matchedUser.user_id : refUidRaw;
+        if (!targetUid) continue;
+        const [txSnap, chkSnap] = await Promise.all([
+          fb.getDocs(fb.collection(fb.db, "users", targetUid, "transactions")).catch(() => ({ docs: [] })),
+          fb.getDocs(fb.collection(fb.db, "users", targetUid, "checkins")).catch(() => ({ docs: [] }))
+        ]);
+        const dateSet = new Set(Array.isArray(r.checkin_dates) ? r.checkin_dates : []);
+        chkSnap.docs.forEach(cd => {
+          const dt = String(cd.data()?.checkin_date || "").trim();
+          if (dt) dateSet.add(dt);
+        });
+        txSnap.docs.forEach(td => {
+          const tdata = td.data() || {};
+          const title = String(tdata.title || tdata.activity_type || "").toLowerCase();
+          if (title.includes("check-in") || title.includes("checkin")) {
+            const iso = String(tdata.created_at || "").trim();
+            if (iso) {
+              try {
+                const istDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+                if (istDay) dateSet.add(istDay);
+              } catch (err) {}
+            }
+          }
+        });
+        const mergedDates = [...dateSet];
+        const nextDays = Math.min(3, Math.max(mergedDates.length, Number(r.checkin_days || 0)));
+        if (nextDays > Number(r.checkin_days || 0) || (targetUid && String(r.referred_uid || "") !== targetUid)) {
+          await fb.updateDoc(fb.doc(fb.db, "referrals", r.id), {
+            referred_uid: targetUid,
+            checkin_dates: mergedDates,
+            checkin_days: nextDays
+          });
+          updatedCount++;
+        }
+      }
+      await logAudit(fb, "sync_all_referrals", "referrals", "all", { updated: updatedCount });
+      message(`Synced ${updatedCount} referral record(s) from user check-ins!`, true);
+      await load();
+    }
     else if (a === "referral-credit") {
       await fb.updateDoc(fb.doc(fb.db, "referrals", b.dataset.id), { status: "rewarded" });
       await fb.updateDoc(fb.doc(fb.db, "users", b.dataset.referrer), { coins: fb.increment(200), lifetime_earned: fb.increment(200) });

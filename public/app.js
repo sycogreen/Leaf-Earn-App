@@ -312,17 +312,29 @@ async function loadFromFirestore(uid){
     .map(d=>{seenSystemNotifIds.add(d.id);return {id:d.id,type:d.data().type||"",icon:d.data().icon||"",title:d.data().title,body:d.data().body,created_at:d.data().created_at,is_read:!!d.data().is_read,code:d.data().code||"",screen:d.data().screen||"wallet"}});
   const notifications=[...personalNotifs,...globalNotifs].sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
   const checkins=chkSnap.docs.map(d=>({id:d.id,...d.data()}));
-  if(checkins.length>0){
-    const distinctDates=[...new Set(checkins.map(c=>String(c.checkin_date||"")).filter(Boolean))];
+  const txCheckinDates=transactions
+    .filter(t=>{
+      const s=String(t.title||t.activity_type||"").toLowerCase();
+      return s.includes("check-in")||s.includes("checkin");
+    })
+    .map(t=>{
+      if(!t.created_at)return "";
+      try{
+        return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(t.created_at));
+      }catch(e){return ""}
+    })
+    .filter(Boolean);
+  const distinctDates=[...new Set([...checkins.map(c=>String(c.checkin_date||"").trim()).filter(Boolean),...txCheckinDates])];
+  if(distinctDates.length>0){
     const myEmail=String(u.email||"").toLowerCase().trim();
-    const myHandle=String(u.username||"").toLowerCase().trim();
+    const myHandle=String(u.username||"").toLowerCase().trim().replace(/^@/,"");
     fb.getDocs(fb.collection(fb.db,"referrals")).then(rs=>{
       rs.docs.forEach(rd=>{
         const rdata=rd.data()||{};
-        const refUid=String(rdata.referred_uid||"").trim();
-        const refEmail=String(rdata.referred_email||"").toLowerCase().trim();
-        const refHandle=String(rdata.referred_username||"").toLowerCase().trim();
-        const isMatch=refUid===uid||(myEmail&&(refEmail===myEmail||refHandle===myEmail))||(myHandle&&(refHandle===myHandle||refHandle===myHandle.replace(/^@/,"")));
+        const refUid=String(rdata.referred_uid||rdata.referred_user_id||rdata.uid||"").trim();
+        const refEmail=String(rdata.referred_email||rdata.email||"").toLowerCase().trim();
+        const refHandle=String(rdata.referred_username||rdata.username||"").toLowerCase().trim().replace(/^@/,"");
+        const isMatch=refUid===uid||(myEmail&&(refEmail===myEmail||refHandle===myEmail))||(myHandle&&refHandle===myHandle);
         if(!isMatch)return;
         const mergedDates=[...new Set([...(Array.isArray(rdata.checkin_dates)?rdata.checkin_dates:[]),...distinctDates])];
         const targetDays=Math.min(3,Math.max(mergedDates.length,Number(rdata.checkin_days||0)));
@@ -503,24 +515,47 @@ async function postAction(action,extra={}){
       await fb.addDoc(fb.collection(fb.db,"users",uid,"checkins"),{checkin_date:todayStr,day_number:nextStreak,reward_coins:reward,created_at:new Date().toISOString()});
       await recordTx(`Daily Check-in (Day ${nextStreak})`,reward);
       try{
-        const allRefs=await fb.getDocs(fb.collection(fb.db,"referrals"));
-        const myEmail=String(state.data?.user?.email||"").toLowerCase().trim();
-        const myHandle=String(state.profile?.profile?.username||state.data?.rawUser?.username||"").toLowerCase().trim();
+        const [allRefs,txAll,chkAll]=await Promise.all([
+          fb.getDocs(fb.collection(fb.db,"referrals")),
+          fb.getDocs(fb.collection(fb.db,"users",uid,"transactions")).catch(()=>({docs:[]})),
+          fb.getDocs(fb.collection(fb.db,"users",uid,"checkins")).catch(()=>({docs:[]}))
+        ]);
+        const dateSet=new Set([todayStr]);
+        chkAll.docs.forEach(c=>{
+          const dt=String(c.data()?.checkin_date||"").trim();
+          if(dt)dateSet.add(dt);
+        });
+        txAll.docs.forEach(t=>{
+          const td=t.data()||{};
+          const title=String(td.title||td.activity_type||"").toLowerCase();
+          if(title.includes("check-in")||title.includes("checkin")){
+            const iso=String(td.created_at||"").trim();
+            if(iso){
+              try{
+                const istDay=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(iso));
+                if(istDay)dateSet.add(istDay);
+              }catch(err){}
+            }
+          }
+        });
+        const distinctDates=[...dateSet];
+        const myEmail=String(state.data?.user?.email||state.session?.email||"").toLowerCase().trim();
+        const myHandle=String(state.profile?.profile?.username||state.data?.rawUser?.username||"").toLowerCase().trim().replace(/^@/,"");
         const myMigUid=state.data?.rawUser?.migrated_from_doc?String(state.data.rawUser.migrated_from_doc).replace(/^migrated_/,""):"";
         let matchedAny=false;
         for(const rd of allRefs.docs){
           const rdata=rd.data()||{};
-          const refUid=String(rdata.referred_uid||"").trim();
-          const refEmail=String(rdata.referred_email||"").toLowerCase().trim();
-          const refHandle=String(rdata.referred_username||"").toLowerCase().trim();
+          const refUid=String(rdata.referred_uid||rdata.referred_user_id||rdata.uid||"").trim();
+          const refEmail=String(rdata.referred_email||rdata.email||"").toLowerCase().trim();
+          const refHandle=String(rdata.referred_username||rdata.username||"").toLowerCase().trim().replace(/^@/,"");
           const matchesUid=refUid===uid||(myMigUid&&refUid===myMigUid);
           const matchesEmail=myEmail&&(refEmail===myEmail||refHandle===myEmail);
-          const matchesHandle=myHandle&&(refHandle===myHandle||refHandle===myHandle.replace(/^@/,""));
+          const matchesHandle=myHandle&&(refHandle===myHandle);
           if(matchesUid||matchesEmail||matchesHandle){
             matchedAny=true;
             const prevDates=Array.isArray(rdata.checkin_dates)?rdata.checkin_dates:[];
-            const nextDates=prevDates.includes(todayStr)?prevDates:[...prevDates,todayStr];
-            const newCount=Math.min(3,Math.max(nextDates.length,Number(rdata.checkin_days||0)+(prevDates.includes(todayStr)?0:1)));
+            const nextDates=[...new Set([...prevDates,...distinctDates])];
+            const newCount=Math.min(3,Math.max(nextDates.length,Number(rdata.checkin_days||0)));
             await fb.updateDoc(fb.doc(fb.db,"referrals",rd.id),{
               referred_uid:uid,
               referred_email:rdata.referred_email||myEmail||"",
@@ -533,20 +568,20 @@ async function postAction(action,extra={}){
         // Fallback: if user has referred_by set on their user doc, ensure a referrals doc exists & increments checkin_days
         const referredBy=state.data?.rawUser?.referred_by;
         if(!matchedAny&&referredBy){
-          const prevDates=[todayStr];
+          const newCount=Math.min(3,distinctDates.length);
           await fb.addDoc(fb.collection(fb.db,"referrals"),{
             referrer_uid:String(referredBy),
             referred_uid:uid,
             referred_email:myEmail||"",
             referred_username:myHandle||state.data?.user?.name||"Leaf User",
-            checkin_dates:prevDates,
-            checkin_days:1,
+            checkin_dates:distinctDates,
+            checkin_days:newCount,
             last_checkin_date:todayStr,
             status:"pending",
             created_at:new Date().toISOString()
           });
         }
-      }catch(e){}
+      }catch(e){console.warn("Referral sync error:",e)}
       state.data.current_streak=nextStreak;
       state.data.today.checkin_claimed=true;
       state.data.rawUser.streak=nextStreak;
