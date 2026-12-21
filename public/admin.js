@@ -314,6 +314,7 @@ async function load() {
         last_week_distributed: lastWeekAlreadyDistributed
       },
       cpx_surveys_enabled: settingsMap.cpx_surveys_enabled !== false,
+      drexi_offerwall_enabled: settingsMap.drexi_offerwall_enabled === true,
       upi_payouts_enabled: settingsMap.upi_payouts_enabled !== false,
       app_tasks_enabled: settingsMap.app_tasks_enabled !== false,
       data_integrity: {
@@ -1166,6 +1167,25 @@ function cpxSurveyPanel() {
   </section>`;
 }
 
+function drexiOfferwallPanel() {
+  const enabled = state.data.drexi_offerwall_enabled === true;
+  const savedAppId = String(state.data.settingsMap?.drexi_app_id || "drx_leaf_earn");
+  const savedLogo = String(state.data.settingsMap?.drexi_logo_url || "");
+  const endpoint = "https://leaf-earn-app.vercel.app/api/drexi?user_id={user_id}&reward_amount={reward_amount}&payout_inr={payout_inr}&transaction_id={transaction_id}&offer_id={offer_id}&security_hash={security_hash}";
+  return `<section class="panel" style="margin:16px 0;border:1px solid #d8e5d7"><div class="screen-title"><h2>Drexi 10 · Offerwall</h2><p>App ID ${esc(savedAppId)} · Tasks &amp; Apps offerwall configuration.</p></div>
+    <label style="display:flex;align-items:center;gap:12px;padding:12px 0;font-weight:800"><input type="checkbox" data-admin-config="drexi_offerwall_enabled" ${enabled ? "checked" : ""} style="width:20px;height:20px;accent-color:#16A34A">Enable Drexi 10 Offerwall</label>
+    <form id="drexi-settings-form" style="margin-top:12px;padding-top:14px;border-top:1px solid var(--border)">
+      <div class="field"><label>Drexi 10 App ID</label><input id="drexi-app-id" name="drexi_app_id" type="text" value="${esc(savedAppId)}" placeholder="drx_leaf_earn" required></div>
+      <h3 style="margin:12px 0 10px">Offerwall Logo Upload</h3>
+      <div class="field"><label>Upload image file</label><input id="drexi-logo-file" type="file" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG, WebP · max 4 MB</small></div>
+      <div class="field"><label>Or image URL (optional fallback)</label><input id="drexi-logo-url" name="drexi_logo_url" type="text" value="${esc(savedLogo)}" placeholder="https://..."></div>
+      <div id="drexi-logo-preview" style="width:112px;height:112px;border:1px solid var(--border);border-radius:14px;background:#f4f6f9;display:flex;align-items:center;justify-content:center;overflow:hidden;margin:8px 0 12px">${savedLogo ? `<img src="${esc(savedLogo)}" style="width:100%;height:100%;object-fit:contain">` : '<span style="font-size:34px">🎯</span>'}</div>
+      <button class="btn" type="submit">Save Drexi 10 Settings</button>
+    </form>
+    <div class="field" style="margin-top:14px"><label>Live Drexi 10 Postback URL</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="drexi-postback-url" readonly value="${esc(endpoint)}" style="min-width:0;flex:1"><button type="button" class="btn btn-sm" data-admin="copy-drexi-postback">Copy</button></div></div>
+  </section>`;
+}
+
 function unityAdsSettings() {
   const s = state.data.settingsMap || {};
   return `<section class="panel" style="margin:14px 0"><div class="screen-title"><h2>Unity Ads Configuration</h2><p>Android rewarded-video SDK settings. The native APK wrapper initializes Unity Ads using these values.</p></div>
@@ -1198,7 +1218,7 @@ function appUpdateSettingsPanel() {
 }
 
 function featureSettings() {
-  return `<div class="screen-title"><h1>Settings</h1><p>Control launch features globally in Cloud Firestore.</p></div>${appUpdateSettingsPanel()}${cpxSurveyPanel()}${unityAdsSettings()}
+  return `<div class="screen-title"><h1>Settings</h1><p>Control launch features globally in Cloud Firestore.</p></div>${appUpdateSettingsPanel()}${cpxSurveyPanel()}${drexiOfferwallPanel()}${unityAdsSettings()}
   <section class="panel"><h2>Wallet &amp; payouts</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>UPI Payouts</b><small style="display:block;color:var(--muted)">When off, the UPI tab and payout packages are hidden.</small></span><input type="checkbox" data-admin-config="upi_payouts_enabled" ${state.data.upi_payouts_enabled === true ? "checked" : ""}></label></section>
   <section class="panel"><h2>Home screen</h2><label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--border)"><span><b>App Tasks</b><small style="display:block;color:var(--muted)">When off, Top Tasks cards are hidden from Home.</small></span><input type="checkbox" data-admin-config="app_tasks_enabled" ${state.data.app_tasks_enabled === true ? "checked" : ""}></label></section>`;
 }
@@ -1290,6 +1310,21 @@ root.addEventListener("change", async e => {
   if (e.target?.id === "hatchable-csv-file") { const f = e.target.files?.[0]; e.target.value = ""; await importHatchableCsv(f); return; }
   if (e.target?.id === "admin-json-file") { const f = e.target.files?.[0]; e.target.value = ""; await importAdminSnapshotJson(f); return; }
   if (e.target?.id === "cpx-logo-file") { await uploadCpxLogo(e.target.files?.[0]); return; }
+  if (e.target?.id === "drexi-logo-file") {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 512);
+      const input = document.getElementById("drexi-logo-url");
+      if (input) input.value = dataUrl;
+      const preview = document.getElementById("drexi-logo-preview");
+      if (preview) preview.innerHTML = `<img src="${dataUrl}" alt="Drexi 10 Logo" style="width:100%;height:100%;object-fit:contain">`;
+      message("Logo compressed and ready. Click Save Drexi 10 Settings.", true);
+    } catch (err) {
+      message(err.message || "Image compression failed.");
+    }
+    return;
+  }
   if (e.target?.id === "task-image-file") { await uploadTaskImage(e.target.files?.[0]); return; }
   if (e.target?.id === "task-category-select") { updateTaskCategoryUI(e.target.value); return; }
   if (e.target.matches("[data-admin-config]")) {
@@ -1380,6 +1415,7 @@ root.addEventListener("click", async e => {
     else if (a === "redemption-filter") { state.redemptionFilter = b.dataset.filter; render(); }
     else if (a === "copy-upi") { await navigator.clipboard.writeText(b.dataset.upi || ""); message("UPI ID copied.", true); }
     else if (a === "copy-cpx-postback") { await navigator.clipboard.writeText(document.getElementById("cpx-postback-url")?.value || ""); message("CPX Postback URL copied.", true); }
+    else if (a === "copy-drexi-postback") { await navigator.clipboard.writeText(document.getElementById("drexi-postback-url")?.value || ""); message("Drexi 10 Postback URL copied.", true); }
     else if (a === "redemption-status") {
       const status = b.dataset.status, uid = b.dataset.uid;
       if (status === "rejected") {
@@ -1734,6 +1770,14 @@ root.addEventListener("submit", async e => {
       const url = String(new FormData(f).get("image_url") || "").trim();
       await fb.setDoc(fb.doc(fb.db, "settings", "cpx_research_logo_url"), { value: url });
       message("CPX Research logo saved!", true); await load();
+    }
+    else if (f.id === "drexi-settings-form") {
+      const fd = new FormData(f);
+      const appId = String(fd.get("drexi_app_id") || "drx_leaf_earn").trim() || "drx_leaf_earn";
+      const logoUrl = String(fd.get("drexi_logo_url") || "").trim();
+      await fb.setDoc(fb.doc(fb.db, "settings", "drexi_app_id"), { value: appId }, { merge: true });
+      await fb.setDoc(fb.doc(fb.db, "settings", "drexi_logo_url"), { value: logoUrl }, { merge: true });
+      message("Drexi 10 settings saved!", true); await load();
     }
     else if (f.id === "task-form") {
       await handleSaveTaskForm(fb);

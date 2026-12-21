@@ -417,6 +417,9 @@ async function loadFromFirestore(uid){
       cpx_surveys_enabled:settingsMap.cpx_surveys_enabled!==false,
       app_tasks_enabled:settingsMap.app_tasks_enabled!==false,
       cpx_research_logo_url:settingsMap.cpx_research_logo_url||"",
+      drexi_offerwall_enabled:settingsMap.drexi_offerwall_enabled===true,
+      drexi_app_id:settingsMap.drexi_app_id||"drx_leaf_earn",
+      drexi_logo_url:settingsMap.drexi_logo_url||"",
       telegram_channel_url:settingsMap.telegram_channel_url||"https://t.me/LeafEarnOfficial",
       apk_download_url:settingsMap.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk",
       app_update:settingsMap.app_update||{latest_version_code:1,latest_version_name:"1.0.0",download_url:settingsMap.apk_download_url||"https://github.com/sycogreen/Leaf-Earn-App/releases/latest/download/Leaf-Earn.apk",release_notes:"Bug fixes and performance improvements.",force_update:false},
@@ -841,6 +844,10 @@ function renderHomeDiscovery(d){
   const surveyCards=[],cpxLogo=String(d.settings?.cpx_research_logo_url||"").trim();
   if(d.settings?.cpx_surveys_enabled!==false){
     surveyCards.push('<button type="button" class="home-discovery-card" data-action="open" data-screen="surveys"><span class="home-discovery-media" style="width:100%;aspect-ratio:1/1;height:auto;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff;border-radius:14px">'+(cpxLogo?'<img src="'+esc(cpxLogo)+'" alt="CPX Research" style="display:block;width:100%;height:100%;object-fit:contain;padding:8px">':'<span class="home-discovery-icon">📊</span>')+'</span><strong>CPX Research</strong><span class="home-discovery-meta"><small>Survey Wall</small><b>Earn coins</b></span></button>');
+  }
+  const drexiLogo=String(d.settings?.drexi_logo_url||"").trim();
+  if(d.settings?.drexi_offerwall_enabled===true){
+    surveyCards.push('<button type="button" class="home-discovery-card" data-action="open" data-screen="drexi"><span class="home-discovery-media" style="width:100%;aspect-ratio:1/1;height:auto;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#fff;border-radius:14px">'+(drexiLogo?'<img src="'+esc(drexiLogo)+'" alt="Drexi 10 Offerwall" style="display:block;width:100%;height:100%;object-fit:contain;padding:8px">':'<span class="home-discovery-icon">🎯</span>')+'</span><strong>Drexi 10 Offerwall</strong><span class="home-discovery-meta"><small>Tasks &amp; Apps</small><b>Earn coins</b></span></button>');
   }
   const taskSection=taskCards?'<section class="home-discovery-section"><div class="section-head"><div><h2>🔥 Top Tasks</h2></div><button class="quiet-link" data-action="task-filter" data-category="">View all</button></div><div class="home-discovery-track">'+taskCards+'</div></section>':"";
   return taskSection+'<section class="home-discovery-section"><div class="section-head"><div><h2>📊 Top Surveys</h2></div></div><div class="home-discovery-track">'+(surveyCards.join("")||'<div class="home-discovery-empty">Survey wall is available right now.</div>')+'</div></section>';
@@ -1303,7 +1310,7 @@ function modalHtml(){
 
 function renderScreen(){
   switch(state.view){
-    case "home":return renderHome();case "wallet":return renderWallet();case "wallet-withdrawals":return renderWalletHistoryPage("withdrawals");case "wallet-coins":return renderWalletHistoryPage("coins");case "leaderboard":return renderLeaderboard();case "refer":return renderRefer();case "profile":return renderProfile();case "public-profile":return renderPublicProfile();case "settings":return renderSettings();case "report":return renderBugReportScreen();case "suggest":return renderSuggestionScreen();case "notifications":return renderNotifications();case "checkin":return renderCheckin();case "spin":return renderSpin();case "scratch":return renderScratch();case "tasks":return renderTasks(state.taskCategory||"");case "surveys":return `<iframe class="leaf-cpx-survey-frame" src="https://offers.cpx-research.com/index.php?app_id=38109&ext_user_id=${encodeURIComponent(state.session?.uid||"")}" style="position:fixed;inset:0;width:100vw;height:100dvh;border:0;z-index:40;background:#fff"></iframe><button type="button" data-action="cpx-home" style="position:fixed;bottom:10px;left:10px;z-index:2147483647;padding:8px 14px;border:1px solid #E5E7EB;border-radius:12px;background:#fff;font-weight:700">← Home</button>`;case "quiz":return renderQuiz();case "privacy":case "terms":case "about":case "support":return renderLegal(state.view);default:return renderHome();
+    case "home":return renderHome();case "wallet":return renderWallet();case "wallet-withdrawals":return renderWalletHistoryPage("withdrawals");case "wallet-coins":return renderWalletHistoryPage("coins");case "leaderboard":return renderLeaderboard();case "refer":return renderRefer();case "profile":return renderProfile();case "public-profile":return renderPublicProfile();case "settings":return renderSettings();case "report":return renderBugReportScreen();case "suggest":return renderSuggestionScreen();case "notifications":return renderNotifications();case "checkin":return renderCheckin();case "spin":return renderSpin();case "scratch":return renderScratch();case "tasks":return renderTasks(state.taskCategory||"");case "surveys":return `<iframe class="leaf-cpx-survey-frame" src="https://offers.cpx-research.com/index.php?app_id=38109&ext_user_id=${encodeURIComponent(state.session?.uid||"")}" style="position:fixed;inset:0;width:100vw;height:100dvh;border:0;z-index:40;background:#fff"></iframe><button type="button" data-action="cpx-home" style="position:fixed;bottom:10px;left:10px;z-index:2147483647;padding:8px 14px;border:1px solid #E5E7EB;border-radius:12px;background:#fff;font-weight:700">← Home</button>`;case "drexi":return `<iframe class="leaf-cpx-survey-frame" src="https://drexi-10-offerwall.onrender.com/wall/?app=${encodeURIComponent(state.data?.settings?.drexi_app_id||"drx_leaf_earn")}&user_id=${encodeURIComponent(state.session?.uid||"")}" style="position:fixed;inset:0;width:100vw;height:100dvh;border:0;z-index:40;background:#fff"></iframe><button type="button" data-action="cpx-home" style="position:fixed;bottom:10px;left:10px;z-index:2147483647;padding:8px 14px;border:1px solid #E5E7EB;border-radius:12px;background:#fff;font-weight:700">← Home</button>`;case "quiz":return renderQuiz();case "privacy":case "terms":case "about":case "support":return renderLegal(state.view);default:return renderHome();
   }
 }
 
@@ -1311,7 +1318,7 @@ function render(){
   if(state.data)applyTheme();
   if(!state.data){root.innerHTML="";return}
   if(state.view==="scratch")requestAnimationFrame(initScratchCanvas);
-  if(state.view==="surveys"){root.innerHTML='<div class="app-shell leaf-app" data-view="surveys">'+renderScreen()+'</div>';return}
+  if(state.view==="surveys"||state.view==="drexi"){root.innerHTML='<div class="app-shell leaf-app" data-view="'+state.view+'">'+renderScreen()+'</div>';return}
   if(state.view==="wallet-withdrawals"||state.view==="wallet-coins"){root.innerHTML='<div class="app-shell leaf-app wallet-history-page-shell" data-view="'+state.view+'"><main class="wallet-history-page-main">'+renderScreen()+'</main></div>';return}
   root.innerHTML='<div class="app-shell leaf-app" data-view="'+state.view+'">'+header()+'<main>'+renderScreen()+'</main>'+bottom()+modalHtml()+'</div>';
   if(state.view==="checkin"){
